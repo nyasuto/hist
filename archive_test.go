@@ -227,8 +227,10 @@ func TestNormalizeBrowser(t *testing.T) {
 		{"プロファイル指定", Config{Browser: BrowserChrome, Profile: "Profile 1"}, BrowserChrome, "Profile 1", false},
 		{"Safariでプロファイル指定", Config{Browser: BrowserSafari, Profile: "Profile 1"}, "", "", true},
 		{"未対応のブラウザ", Config{Browser: "firefox"}, "", "", true},
-		{"取り込みだけ", Config{Browser: BrowserSafari, ImportOnly: true}, BrowserChrome, DefaultChromeProfile, false},
-		{"範囲のある削除", Config{Browser: BrowserSafari, Delete: true, Filter: keyword}, BrowserChrome, DefaultChromeProfile, false},
+		{"取り込みだけ", Config{Browser: DefaultBrowser, ImportOnly: true}, BrowserChrome, DefaultChromeProfile, false},
+		{"範囲のある削除", Config{Browser: DefaultBrowser, Delete: true, Filter: keyword}, BrowserChrome, DefaultChromeProfile, false},
+		{"Safariで取り込み", Config{Browser: BrowserSafari, ImportOnly: true}, "", "", true},
+		{"Safariで削除", Config{Browser: BrowserSafari, Delete: true, Filter: keyword}, "", "", true},
 		{"範囲のない削除", Config{Browser: BrowserChrome, Delete: true}, "", "", true},
 		{"取り込みと削除", Config{Browser: BrowserChrome, ImportOnly: true, Delete: true, Filter: keyword}, "", "", true},
 	}

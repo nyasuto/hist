@@ -15,6 +15,9 @@ import (
 const (
 	BrowserSafari = "safari"
 	BrowserChrome = "chrome"
+
+	// DefaultBrowser は -browser を省略したときのブラウザ
+	DefaultBrowser = BrowserChrome
 )
 
 // refreshInterval はWeb画面を開いたままのとき、履歴を取り込み直す間隔
@@ -22,21 +25,21 @@ const refreshInterval = time.Minute
 
 // normalizeBrowser は取得元に関する指定を確認し、省略された値を補う
 func (c *Config) normalizeBrowser() error {
-	// 保存した履歴はChromeのものだけなので、-import と -delete では -browser を省略できる
-	if c.ImportOnly || c.Delete {
-		c.Browser = BrowserChrome
-	}
 	switch c.Browser {
 	case BrowserSafari:
 		if c.Profile != "" {
-			return errors.New("-profile は -browser chrome と一緒に指定してください")
+			return errors.New("-profile はChromeでだけ使えます")
+		}
+		// 保存先にあるのはChromeの履歴だけ
+		if c.ImportOnly || c.Delete {
+			return errors.New("-import と -delete はChromeでだけ使えます")
 		}
 	case BrowserChrome:
 		if c.Profile == "" {
 			c.Profile = DefaultChromeProfile
 		}
 	default:
-		return fmt.Errorf("-browser には %s か %s を指定してください: %q", BrowserSafari, BrowserChrome, c.Browser)
+		return fmt.Errorf("-browser には %s か %s を指定してください: %q", BrowserChrome, BrowserSafari, c.Browser)
 	}
 	if c.ImportOnly && c.Delete {
 		return errors.New("-import と -delete は同時に指定できません")

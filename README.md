@@ -1,6 +1,6 @@
 # hist
 
-macOS の Safari と Chrome の履歴を分析する CLI ツール
+macOS の Chrome と Safari の履歴を分析する CLI ツール。何も指定しなければ Chrome の履歴を表示します。
 
 ## インストール
 
@@ -12,7 +12,7 @@ make build
 
 ### フルディスクアクセスの許可
 
-Safari の履歴は macOS に保護されているため、`hist` を動かすターミナルに許可が必要です。許可がないと、履歴を開けずにエラーになります。
+Safari の履歴（`-browser safari`）は macOS に保護されているため、見るには `hist` を動かすターミナルに許可が必要です。許可がないと、履歴を開けずにエラーになります。
 
 1. 「システム設定」→「プライバシーとセキュリティ」→「フルディスクアクセス」を開く
 2. 使っているターミナル（ターミナル、iTerm2 など）をオンにする。一覧になければ「+」から追加する
@@ -148,19 +148,22 @@ TUIベースの履歴ブラウザを起動します。
 
 `-since` には時間（`12h`）、日（`7d`）、週（`2w`）を指定でき、現在の時刻からさかのぼります。`-today`、`-yesterday`、`-since` は、互いに、または `-from` / `-to` と同時には使えません。
 
-### Chrome の履歴を見る
+### 見るブラウザを選ぶ
 
-`-browser chrome` を付けると、Chrome の履歴を同じように見られます。ほかのオプションと組み合わせられ、Chrome は起動したままで構いません。
+何も付けなければ Chrome、`-browser safari` を付けると Safari の履歴を表示します。ほかのオプションと組み合わせられます。
 
 ```bash
-./hist -browser chrome
-./hist -browser chrome -all
-./hist -browser chrome -i
-./hist -browser chrome -serve
+# Safari の履歴
+./hist -browser safari
+./hist -browser safari -serve
 
-# 2つ目以降のプロファイル
-./hist -browser chrome -profile "Profile 1"
+# Chrome の2つ目以降のプロファイル
+./hist -profile "Profile 1"
 ```
+
+### Chrome の履歴の保存
+
+Chrome は起動したままで構いません。
 
 Chrome の履歴は約90日で消えるため、見るたびに新しい分を hist の保存先へ取り込みます。取り込んだ履歴は、Chrome で消えても残ります。`-serve` を開いたままのときは、ページを開くと最大1分おきに取り込みます。
 
@@ -218,11 +221,11 @@ Chrome で履歴を消しても、hist に保存した分は消えません。�
 | `-host` | 127.0.0.1 | Webサーバーの待ち受けアドレス |
 | `-port` | 8080 | Webサーバーのポート番号 |
 
-### Chrome と保存した履歴
+### ブラウザと保存した履歴
 
 | フラグ | デフォルト | 説明 |
 |--------|-----------|------|
-| `-browser` | safari | 見るブラウザ（`safari` または `chrome`） |
+| `-browser` | chrome | 見るブラウザ（`chrome` または `safari`） |
 | `-profile` | Default | Chrome のプロファイルのフォルダ名 |
 | `-import` | false | Chrome の履歴を保存先に取り込むだけで終了 |
 | `-delete` | false | 条件に合う履歴を hist の保存先から削除 |
@@ -270,7 +273,7 @@ Chrome で履歴を消しても、hist に保存した分は消えません。�
 ## 出力例
 
 ```
-📊 Safari 履歴分析結果
+📊 Chrome 履歴分析結果
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 総訪問数: 19060
 
@@ -285,7 +288,7 @@ Chrome で履歴を消しても、hist に保存した分は消えません。�
 ## 必要条件
 
 - macOS
-- Safari または Chrome（履歴データ）
+- Chrome または Safari（履歴データ）
 - ビルドに Go 1.25.2 以上と C コンパイラ（Xcode Command Line Tools）
 
 ## ライセンス
