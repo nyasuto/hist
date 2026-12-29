@@ -67,7 +67,7 @@ func TestGetTopPages(t *testing.T) {
 	})
 
 	t.Run("計測用パラメータの違いをまとめる", func(t *testing.T) {
-		pages, err := getTopPages(db, 10, SearchFilter{})
+		pages, err := getTopPages(newSQLiteRepository(db), 10, SearchFilter{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -97,7 +97,7 @@ func TestGetTopPages(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pages, err := getTopPages(db, tt.limit, tt.filter)
+			pages, err := getTopPages(newSQLiteRepository(db), tt.limit, tt.filter)
 			if err != nil {
 				t.Fatal(err)
 			}

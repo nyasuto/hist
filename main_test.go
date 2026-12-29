@@ -144,13 +144,13 @@ func TestGetTotalVisits(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	insertTestData(t, db)
 
-	count, err := getTotalVisits(db)
+	count, err := newSQLiteRepository(db).VisitCount(SearchFilter{})
 	if err != nil {
-		t.Fatalf("getTotalVisits失敗: %v", err)
+		t.Fatalf("VisitCount失敗: %v", err)
 	}
 
 	if count != 5 {
-		t.Errorf("getTotalVisits() = %d, want 5", count)
+		t.Errorf("VisitCount() = %d, want 5", count)
 	}
 }
 
@@ -160,13 +160,13 @@ func TestGetRecentVisits(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	insertTestData(t, db)
 
-	visits, err := getRecentVisits(db, 3, SearchFilter{})
+	visits, err := newSQLiteRepository(db).RecentVisits(3, 0, SearchFilter{})
 	if err != nil {
-		t.Fatalf("getRecentVisits失敗: %v", err)
+		t.Fatalf("RecentVisits失敗: %v", err)
 	}
 
 	if len(visits) != 3 {
-		t.Errorf("getRecentVisits(3) returned %d items, want 3", len(visits))
+		t.Errorf("RecentVisits(3) returned %d items, want 3", len(visits))
 	}
 
 	// 最新のものが最初に来ているか確認
@@ -182,9 +182,9 @@ func TestGetRecentVisitsWithKeywordFilter(t *testing.T) {
 	insertTestData(t, db)
 
 	filter := SearchFilter{Keyword: "GitHub"}
-	visits, err := getRecentVisits(db, 10, filter)
+	visits, err := newSQLiteRepository(db).RecentVisits(10, 0, filter)
 	if err != nil {
-		t.Fatalf("getRecentVisits失敗: %v", err)
+		t.Fatalf("RecentVisits失敗: %v", err)
 	}
 
 	if len(visits) != 2 {
@@ -199,9 +199,9 @@ func TestGetRecentVisitsWithDomainFilter(t *testing.T) {
 	insertTestData(t, db)
 
 	filter := SearchFilter{Domain: "youtube"}
-	visits, err := getRecentVisits(db, 10, filter)
+	visits, err := newSQLiteRepository(db).RecentVisits(10, 0, filter)
 	if err != nil {
-		t.Fatalf("getRecentVisits失敗: %v", err)
+		t.Fatalf("RecentVisits失敗: %v", err)
 	}
 
 	if len(visits) != 2 {
@@ -215,15 +215,15 @@ func TestGetDomainStats(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	insertTestData(t, db)
 
-	stats, err := getDomainStats(db, 10, SearchFilter{})
+	stats, err := newSQLiteRepository(db).DomainStats(10, SearchFilter{})
 	if err != nil {
-		t.Fatalf("getDomainStats失敗: %v", err)
+		t.Fatalf("DomainStats失敗: %v", err)
 	}
 
 	// history_visits の件数を訪問数順に数える（訪問記録のない example.com は含まない）
 	want := []DomainStats{{"github.com", 2}, {"youtube.com", 2}, {"google.com", 1}}
 	if !slices.Equal(stats, want) {
-		t.Errorf("getDomainStats() = %v, want %v", stats, want)
+		t.Errorf("DomainStats() = %v, want %v", stats, want)
 	}
 }
 
@@ -248,19 +248,19 @@ func TestGetDomainStatsWithFilter(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			stats, err := getDomainStats(db, 10, tt.filter)
+			stats, err := newSQLiteRepository(db).DomainStats(10, tt.filter)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !slices.Equal(stats, tt.want) {
-				t.Errorf("getDomainStats() = %v, want %v", stats, tt.want)
+				t.Errorf("DomainStats() = %v, want %v", stats, tt.want)
 			}
 
 			sum := 0
 			for _, s := range stats {
 				sum += s.VisitCount
 			}
-			total, err := getFilteredVisitCount(db, tt.filter)
+			total, err := newSQLiteRepository(db).VisitCount(tt.filter)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -279,14 +279,14 @@ func TestGetDomainStatsWithIgnoreList(t *testing.T) {
 
 	// "youtube"を指定すると youtube.com がマッチする
 	filter := SearchFilter{IgnoreDomains: []string{"youtube.com"}}
-	stats, err := getDomainStats(db, 10, filter)
+	stats, err := newSQLiteRepository(db).DomainStats(10, filter)
 	if err != nil {
-		t.Fatalf("getDomainStats失敗: %v", err)
+		t.Fatalf("DomainStats失敗: %v", err)
 	}
 
 	// youtube.comが除外されているので2件（github.com, google.com）
 	if len(stats) != 2 {
-		t.Errorf("getDomainStats() with ignore list returned %d items, want 2", len(stats))
+		t.Errorf("DomainStats() with ignore list returned %d items, want 2", len(stats))
 	}
 
 	// youtube.comが含まれていないか確認
@@ -304,7 +304,7 @@ func TestGetHourlyStats(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	insertTestData(t, db)
 
-	stats, err := getHourlyStats(db, SearchFilter{})
+	stats, err := newSQLiteRepository(db).HourlyStats(SearchFilter{})
 	if err != nil {
 		t.Fatalf("getHourlyStats失敗: %v", err)
 	}
@@ -327,7 +327,7 @@ func TestGetHourlyStatsWithDomainFilter(t *testing.T) {
 	insertTestData(t, db)
 
 	filter := SearchFilter{Domain: "github"}
-	stats, err := getHourlyStats(db, filter)
+	stats, err := newSQLiteRepository(db).HourlyStats(filter)
 	if err != nil {
 		t.Fatalf("getHourlyStats失敗: %v", err)
 	}
@@ -349,7 +349,7 @@ func TestGetDailyStats(t *testing.T) {
 	insertTestData(t, db)
 
 	// 過去30日間の統計
-	stats, err := getDailyStats(db, 30, SearchFilter{})
+	stats, err := newSQLiteRepository(db).DailyStats(30, SearchFilter{})
 	if err != nil {
 		t.Fatalf("getDailyStats失敗: %v", err)
 	}

@@ -14,10 +14,11 @@ func TestNewInteractiveModel(t *testing.T) {
 	db := setupTestDB(t)
 	defer func() { _ = db.Close() }()
 
-	m := newInteractiveModel(db)
+	source := newTestSource(db)
+	m := newInteractiveModel(source)
 
-	if m.db != db {
-		t.Error("dbが正しく設定されていない")
+	if m.source != source {
+		t.Error("sourceが正しく設定されていない")
 	}
 	if m.pageSize != 15 {
 		t.Errorf("pageSize = %d, want 15", m.pageSize)
@@ -39,7 +40,7 @@ func TestInteractiveModelInit(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	insertTestData(t, db)
 
-	m := newInteractiveModel(db)
+	m := newInteractiveModel(newTestSource(db))
 	cmd := m.Init()
 
 	if cmd == nil {
@@ -53,7 +54,7 @@ func TestInteractiveModelUpdateKeyNavigation(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	insertTestData(t, db)
 
-	m := newInteractiveModel(db)
+	m := newInteractiveModel(newTestSource(db))
 	// 手動でvisitsを設定
 	m.visits = []HistoryVisit{
 		{Title: "Test 1"},
@@ -109,7 +110,7 @@ func TestInteractiveModelUpdateSearchMode(t *testing.T) {
 	db := setupTestDB(t)
 	defer func() { _ = db.Close() }()
 
-	m := newInteractiveModel(db)
+	m := newInteractiveModel(newTestSource(db))
 	m.visits = []HistoryVisit{{Title: "Test"}}
 
 	// / キーで検索モードに入る
@@ -139,7 +140,7 @@ func TestInteractiveModelUpdateDetailView(t *testing.T) {
 	db := setupTestDB(t)
 	defer func() { _ = db.Close() }()
 
-	m := newInteractiveModel(db)
+	m := newInteractiveModel(newTestSource(db))
 	m.visits = []HistoryVisit{
 		{Title: "Test", URL: "https://example.com", Domain: "example"},
 	}
@@ -170,7 +171,7 @@ func TestInteractiveModelView(t *testing.T) {
 	db := setupTestDB(t)
 	defer func() { _ = db.Close() }()
 
-	m := newInteractiveModel(db)
+	m := newInteractiveModel(newTestSource(db))
 	m.windowWidth = 80
 	m.windowHeight = 24
 	m.visits = []HistoryVisit{
@@ -201,7 +202,7 @@ func TestInteractiveModelViewDetail(t *testing.T) {
 	db := setupTestDB(t)
 	defer func() { _ = db.Close() }()
 
-	m := newInteractiveModel(db)
+	m := newInteractiveModel(newTestSource(db))
 	m.windowWidth = 80
 	m.windowHeight = 24
 	m.showDetail = true
@@ -229,7 +230,7 @@ func TestInteractiveModelViewSearch(t *testing.T) {
 	db := setupTestDB(t)
 	defer func() { _ = db.Close() }()
 
-	m := newInteractiveModel(db)
+	m := newInteractiveModel(newTestSource(db))
 	m.windowWidth = 80
 	m.windowHeight = 24
 	m.searchMode = true
@@ -249,7 +250,7 @@ func TestVisitsLoadedMsg(t *testing.T) {
 	db := setupTestDB(t)
 	defer func() { _ = db.Close() }()
 
-	m := newInteractiveModel(db)
+	m := newInteractiveModel(newTestSource(db))
 
 	visits := []HistoryVisit{
 		{Title: "Test 1"},
@@ -272,7 +273,7 @@ func TestErrMsg(t *testing.T) {
 	db := setupTestDB(t)
 	defer func() { _ = db.Close() }()
 
-	m := newInteractiveModel(db)
+	m := newInteractiveModel(newTestSource(db))
 
 	testErr := errMsg{err: nil}
 	newModel, _ := m.Update(testErr)
@@ -288,7 +289,7 @@ func TestWindowSizeMsg(t *testing.T) {
 	db := setupTestDB(t)
 	defer func() { _ = db.Close() }()
 
-	m := newInteractiveModel(db)
+	m := newInteractiveModel(newTestSource(db))
 
 	newModel, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = newModel.(interactiveModel)
@@ -375,7 +376,7 @@ func TestInteractiveModelScroll(t *testing.T) {
 	insertManyVisits(t, db, total)
 
 	const height = 30
-	m := newInteractiveModel(db)
+	m := newInteractiveModel(newTestSource(db))
 	m = updateAll(t, m, tea.WindowSizeMsg{Width: 80, Height: height})
 	m = updateAll(t, m, m.Init()())
 
@@ -426,7 +427,7 @@ func TestInteractiveModelSmallWindow(t *testing.T) {
 
 	for _, width := range []int{0, 1, 21, 22, 40} {
 		for _, height := range []int{0, 5, 12} {
-			m := updateAll(t, newInteractiveModel(db), tea.WindowSizeMsg{Width: width, Height: height})
+			m := updateAll(t, newInteractiveModel(newTestSource(db)), tea.WindowSizeMsg{Width: width, Height: height})
 			m = updateAll(t, m, m.Init()())
 			m = updateAll(t, m, tea.KeyMsg{Type: tea.KeyDown})
 			if !strings.Contains(m.View(), "page 1") {
@@ -442,7 +443,7 @@ func TestInteractiveModelFilter(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	insertTestData(t, db)
 
-	m := newInteractiveModel(db)
+	m := newInteractiveModel(newTestSource(db))
 	m.filter = SearchFilter{IgnoreDomains: []string{"youtube.com"}, Keyword: "GitHub"}
 	m = updateAll(t, m, m.Init()())
 	if len(m.visits) != 2 || m.totalVisits != 2 {
@@ -462,7 +463,7 @@ func TestInteractiveModelStaleLoad(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	insertTestData(t, db)
 
-	m := newInteractiveModel(db)
+	m := newInteractiveModel(newTestSource(db))
 	stale := m.Init()()
 
 	m.searchMode = true

@@ -49,7 +49,7 @@ func TestLocalTimezone(t *testing.T) {
 	}
 	filter := SearchFilter{From: date, To: date}
 
-	got, err := getRecentVisits(db, 10, filter)
+	got, err := newSQLiteRepository(db).RecentVisits(10, 0, filter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestLocalTimezone(t *testing.T) {
 		t.Errorf("朝の訪問の表示 = %q", s)
 	}
 
-	hourly, err := getHourlyStats(db, filter)
+	hourly, err := newSQLiteRepository(db).HourlyStats(filter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestLocalTimezone(t *testing.T) {
 		}
 	}
 
-	daily, err := getDailyStats(db, 7, filter)
+	daily, err := newSQLiteRepository(db).DailyStats(7, filter)
 	if err != nil {
 		t.Fatal(err)
 	}

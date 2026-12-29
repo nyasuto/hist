@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"database/sql"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -98,7 +97,7 @@ type pageBase struct {
 
 // WebServer はWebサーバーの構造体
 type WebServer struct {
-	db            *sql.DB
+	repo          HistoryRepository
 	source        *historySource
 	templates     *template.Template
 	host          string
@@ -116,7 +115,7 @@ func NewWebServer(source *historySource, config Config) (*WebServer, error) {
 	}
 
 	return &WebServer{
-		db:            source.db,
+		repo:          source.repo,
 		source:        source,
 		templates:     tmpl,
 		host:          config.Host,
@@ -307,19 +306,19 @@ func (s *WebServer) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	period, filter := s.periodFilter(r)
-	total, err := getFilteredVisitCount(s.db, filter)
+	total, err := s.repo.VisitCount(filter)
 	if err != nil {
 		s.renderError(w, err)
 		return
 	}
 
-	domainPathStats, err := getDomainPathStats(s.db, 0, DefaultPathLimit, filter)
+	domainPathStats, err := getDomainPathStats(s.repo, 0, DefaultPathLimit, filter)
 	if err != nil {
 		s.renderError(w, err)
 		return
 	}
 
-	recentVisits, err := getRecentVisitsWithOffset(s.db, WebDashboardRecentVisits, 0, filter)
+	recentVisits, err := s.repo.RecentVisits(WebDashboardRecentVisits, 0, filter)
 	if err != nil {
 		s.renderError(w, err)
 		return
@@ -347,7 +346,7 @@ func (s *WebServer) handleDomainDetail(w http.ResponseWriter, r *http.Request) {
 	}
 
 	period, filter := s.periodFilter(r)
-	contents, total, err := getContentStatsByDomain(s.db, domain, WebDomainContents, filter)
+	contents, total, err := getContentStatsByDomain(s.repo, domain, WebDomainContents, filter)
 	if err != nil {
 		s.renderError(w, err)
 		return
@@ -441,7 +440,7 @@ func (s *WebServer) historyFilter(r *http.Request) SearchFilter {
 func (s *WebServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 	filter := s.historyFilter(r)
 
-	total, err := getFilteredVisitCount(s.db, filter)
+	total, err := s.repo.VisitCount(filter)
 	if err != nil {
 		s.renderError(w, err)
 		return
@@ -449,13 +448,13 @@ func (s *WebServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 	totalPages := max(1, (total+WebPageSize-1)/WebPageSize)
 	page := min(positiveParam(r, "page", 1), totalPages)
 
-	visits, err := getRecentVisitsWithOffset(s.db, WebPageSize, (page-1)*WebPageSize, filter)
+	visits, err := s.repo.RecentVisits(WebPageSize, (page-1)*WebPageSize, filter)
 	if err != nil {
 		s.renderError(w, err)
 		return
 	}
 
-	domains, err := getAllDomains(s.db, s.ignoreDomains)
+	domains, err := s.repo.Domains(s.ignoreDomains)
 	if err != nil {
 		s.renderError(w, err)
 		return
@@ -490,7 +489,7 @@ func (s *WebServer) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// SQLiteのLIMITは、負の値で無制限になる
-	visits, err := getRecentVisitsWithOffset(s.db, -1, 0, s.historyFilter(r))
+	visits, err := s.repo.RecentVisits(-1, 0, s.historyFilter(r))
 	if err != nil {
 		s.renderError(w, err)
 		return
@@ -514,19 +513,19 @@ func (s *WebServer) handleExport(w http.ResponseWriter, r *http.Request) {
 // handleAPIStats は統計データをJSONで返す
 func (s *WebServer) handleAPIStats(w http.ResponseWriter, r *http.Request) {
 	filter := SearchFilter{IgnoreDomains: s.ignoreDomains}
-	total, err := getFilteredVisitCount(s.db, filter)
+	total, err := s.repo.VisitCount(filter)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	domainStats, err := getDomainStats(s.db, DefaultDomainLimit, filter)
+	domainStats, err := s.repo.DomainStats(DefaultDomainLimit, filter)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	hourlyStats, err := getHourlyStats(s.db, filter)
+	hourlyStats, err := s.repo.HourlyStats(filter)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -542,45 +541,13 @@ func (s *WebServer) handleAPIStats(w http.ResponseWriter, r *http.Request) {
 // handleAPIHistory は履歴データをJSONで返す
 func (s *WebServer) handleAPIHistory(w http.ResponseWriter, r *http.Request) {
 	limit := positiveParam(r, "limit", WebPageSize)
-	visits, err := getRecentVisitsWithOffset(s.db, limit, 0, SearchFilter{IgnoreDomains: s.ignoreDomains})
+	visits, err := s.repo.RecentVisits(limit, 0, SearchFilter{IgnoreDomains: s.ignoreDomains})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
 	writeJSON(w, visits)
-}
-
-// getRecentVisitsWithOffset はオフセット付きで履歴を取得
-func getRecentVisitsWithOffset(db *sql.DB, limit, offset int, filter SearchFilter) ([]HistoryVisit, error) {
-	qb := NewQueryBuilder(historyBaseQuery).
-		WithFilter(filter).
-		OrderByDesc("hv.visit_time").
-		Limit(limit).
-		Offset(offset)
-
-	query, args := qb.Build()
-	return executeHistoryQuery(db, query, args)
-}
-
-// カウント取得用のベースクエリ
-const countBaseQuery = `
-	SELECT COUNT(*)
-	FROM history_visits hv
-	JOIN history_items hi ON hv.history_item = hi.id
-	WHERE 1=1`
-
-// getFilteredVisitCount はフィルタ条件に一致する訪問数を取得
-func getFilteredVisitCount(db *sql.DB, filter SearchFilter) (int, error) {
-	qb := NewQueryBuilder(countBaseQuery).WithFilter(filter)
-	query, args := qb.Build()
-
-	var count int
-	err := db.QueryRow(query, args...).Scan(&count)
-	if err != nil {
-		return 0, fmt.Errorf("訪問数の取得に失敗: %w", err)
-	}
-	return count, nil
 }
 
 // StatsPageData は統計ページ用のデータ
@@ -601,25 +568,25 @@ func (s *WebServer) handleStatsPage(w http.ResponseWriter, r *http.Request) {
 
 	filter := SearchFilter{Domain: domainQuery, IgnoreDomains: s.ignoreDomains}
 
-	hourlyStats, err := getHourlyStats(s.db, filter)
+	hourlyStats, err := s.repo.HourlyStats(filter)
 	if err != nil {
 		s.renderError(w, err)
 		return
 	}
 
-	dailyStats, err := getDailyStats(s.db, days, filter)
+	dailyStats, err := s.repo.DailyStats(days, filter)
 	if err != nil {
 		s.renderError(w, err)
 		return
 	}
 
-	domainStats, err := getDomainStats(s.db, DefaultDomainLimit, filter)
+	domainStats, err := s.repo.DomainStats(DefaultDomainLimit, filter)
 	if err != nil {
 		s.renderError(w, err)
 		return
 	}
 
-	domains, err := getAllDomains(s.db, s.ignoreDomains)
+	domains, err := s.repo.Domains(s.ignoreDomains)
 	if err != nil {
 		s.renderError(w, err)
 		return
@@ -641,7 +608,7 @@ func (s *WebServer) handleAPIStatsHourly(w http.ResponseWriter, r *http.Request)
 	domainQuery := r.URL.Query().Get("domain")
 	filter := SearchFilter{Domain: domainQuery, IgnoreDomains: s.ignoreDomains}
 
-	hourlyStats, err := getHourlyStats(s.db, filter)
+	hourlyStats, err := s.repo.HourlyStats(filter)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -656,7 +623,7 @@ func (s *WebServer) handleAPIStatsDaily(w http.ResponseWriter, r *http.Request) 
 	days := positiveParam(r, "days", WebDefaultDays)
 
 	filter := SearchFilter{Domain: domainQuery, IgnoreDomains: s.ignoreDomains}
-	dailyStats, err := getDailyStats(s.db, days, filter)
+	dailyStats, err := s.repo.DailyStats(days, filter)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -667,7 +634,7 @@ func (s *WebServer) handleAPIStatsDaily(w http.ResponseWriter, r *http.Request) 
 
 // handleAPIDomains はドメイン一覧をJSONで返す
 func (s *WebServer) handleAPIDomains(w http.ResponseWriter, r *http.Request) {
-	domains, err := getAllDomains(s.db, s.ignoreDomains)
+	domains, err := s.repo.Domains(s.ignoreDomains)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

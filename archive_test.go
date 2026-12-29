@@ -33,7 +33,7 @@ func archivedVisits(t *testing.T, path string, filter SearchFilter) []HistoryVis
 	t.Helper()
 	db := openArchiveView(path, BrowserChrome, DefaultChromeProfile, visibleVisits)
 	defer func() { _ = db.Close() }()
-	visits, err := getRecentVisits(db, 100, filter)
+	visits, err := newSQLiteRepository(db).RecentVisits(100, 0, filter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,14 +92,14 @@ func TestImportChromeHistory(t *testing.T) {
 	t.Run("集計", func(t *testing.T) {
 		db := openArchiveView(path, BrowserChrome, DefaultChromeProfile, visibleVisits)
 		defer func() { _ = db.Close() }()
-		stats, err := getDomainStats(db, 10, SearchFilter{})
+		stats, err := newSQLiteRepository(db).DomainStats(10, SearchFilter{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(stats) != 3 || stats[0] != (DomainStats{Domain: "www.youtube.com", VisitCount: 3}) {
 			t.Errorf("ドメイン別 = %+v", stats)
 		}
-		hourly, err := getHourlyStats(db, SearchFilter{})
+		hourly, err := newSQLiteRepository(db).HourlyStats(SearchFilter{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -202,7 +202,7 @@ func TestOpenHistorySourceFallsBackToArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = source.Close() }()
-	if total, err := getTotalVisits(source.db); err != nil || total != 1 {
+	if total, err := source.repo.VisitCount(SearchFilter{}); err != nil || total != 1 {
 		t.Errorf("総訪問数 = %d, %v", total, err)
 	}
 
@@ -272,8 +272,7 @@ func TestInteractiveReloadImportsLatest(t *testing.T) {
 	}
 	defer func() { _ = source.Close() }()
 
-	m := newInteractiveModel(source.db)
-	m.source = source
+	m := newInteractiveModel(source)
 	writeChromeHistory(t, src, visit, chromeVisit{url: "https://new.example/", title: "新しい", at: now.Add(time.Minute), transition: chromeLink})
 
 	model, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})

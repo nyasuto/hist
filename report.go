@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"fmt"
 	"os"
 	"sort"
@@ -75,7 +74,7 @@ func (r *report) canFindNewDomains() bool {
 
 // buildReport は期間中の閲覧を集計する
 // filter.To があればその日を、なければ今日を期間の最終日とする
-func buildReport(db *sql.DB, kind reportKind, filter SearchFilter, now time.Time) (*report, error) {
+func buildReport(repo HistoryRepository, kind reportKind, filter SearchFilter, now time.Time) (*report, error) {
 	lastDay := startOfDay(now)
 	if !filter.To.IsZero() && filter.To.Before(lastDay) {
 		lastDay = filter.To
@@ -95,31 +94,19 @@ func buildReport(db *sql.DB, kind reportKind, filter SearchFilter, now time.Time
 	r.PrevEnd = r.End.AddDate(0, 0, -kind.days)
 
 	var err error
-	if r.OldestVisit, err = getOldestVisitTime(db); err != nil {
+	if r.OldestVisit, err = repo.OldestVisitTime(); err != nil {
 		return nil, err
 	}
 
 	// 初めて訪れたドメインを調べるため、期間より前の訪問もすべて読む
 	filter.From = time.Time{}
 	filter.To = lastDay
-	visits, err := getVisitsForStats(db, filter)
+	visits, err := getVisitsForStats(repo, filter)
 	if err != nil {
 		return nil, err
 	}
 	r.aggregate(visits)
 	return r, nil
-}
-
-// getOldestVisitTime は記録に残っている最も古い訪問の時刻を取得する
-func getOldestVisitTime(db *sql.DB) (time.Time, error) {
-	var oldest sql.NullFloat64
-	if err := db.QueryRow("SELECT MIN(visit_time) FROM history_visits").Scan(&oldest); err != nil {
-		return time.Time{}, fmt.Errorf("最も古い訪問の取得に失敗: %w", err)
-	}
-	if !oldest.Valid {
-		return time.Time{}, nil
-	}
-	return convertCoreDataTimestamp(oldest.Float64), nil
 }
 
 // aggregate は新しい順に並んだ訪問から、レポートの各項目を集計する
@@ -340,8 +327,8 @@ func escapeMarkdown(s string) string {
 }
 
 // runReport はふりかえりレポートを出力する
-func runReport(db *sql.DB, config Config) error {
-	r, err := buildReport(db, reportKinds[config.Report], config.Filter, time.Now())
+func runReport(repo HistoryRepository, config Config) error {
+	r, err := buildReport(repo, reportKinds[config.Report], config.Filter, time.Now())
 	if err != nil {
 		return err
 	}
