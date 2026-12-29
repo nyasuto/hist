@@ -108,7 +108,7 @@ func getDomainPathStats(db *sql.DB, limit, pathLimit int, filter SearchFilter) (
 		}
 		path := domainPaths[domain][u.Path]
 		if path == nil {
-			path = &PathStats{Path: u.Path}
+			path = &PathStats{URL: u.URL, Path: u.Path}
 			domainPaths[domain][u.Path] = path
 		}
 		// 訪問数の多い順に見ているので、最初に見つかったタイトルが最もよく見たページのもの

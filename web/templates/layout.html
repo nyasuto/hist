@@ -56,6 +56,10 @@
 </svg>
 {{end}}
 
+{{define "page-link"}}
+{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener noreferrer" class="link hover:underline" title="{{.Label}}">{{.Label}}</a>{{else}}<span title="{{.Label}}">{{.Label}}</span>{{end}}
+{{end}}
+
 {{define "domain-options"}}
 <option value="">すべて</option>
 {{if and .Domain (not (contains .Domains .Domain))}}<option value="{{.Domain}}" selected>{{.Domain}}</option>{{end}}

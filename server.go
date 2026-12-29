@@ -52,6 +52,7 @@ var templateFuncs = template.FuncMap{
 	},
 	"contains": slices.Contains[[]string],
 	"bar":      newBar,
+	"pageLink": newPageLink,
 	"periods":  func() []webPeriod { return webPeriods },
 }
 
@@ -67,6 +68,25 @@ func newBar(count, max int, color string) barData {
 		return barData{Color: color}
 	}
 	return barData{Percent: float64(count) / float64(max) * 100, Color: color}
+}
+
+// pageLinkData は元のページへのリンクの表示内容
+type pageLinkData struct {
+	URL   string // 開けないURL（javascript: など）では空
+	Label string
+}
+
+// newPageLink は元のページへのリンクを作る。タイトルがなければ fallback を表示する
+func newPageLink(pageURL, title, fallback string) pageLinkData {
+	link := pageLinkData{Label: title}
+	if title == "" {
+		link.Label = fallback
+	}
+	// 履歴には javascript: などのURLも入りうるので、Webページだけを開けるようにする
+	if u, err := url.Parse(pageURL); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+		link.URL = pageURL
+	}
+	return link
 }
 
 // pageBase は全ページに共通の表示内容

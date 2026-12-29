@@ -40,11 +40,11 @@
                 </summary>
                 <div class="ml-3 mt-1 space-y-1 border-l-2 border-gray-200 pl-3 dark:border-gray-700">
                     {{range .Paths}}
-                    <a href="/history?search={{$d.Domain}}{{.Path}}{{if $.Period}}&amp;period={{$.Period}}{{end}}" class="flex items-center rounded p-1 text-gray-600 hover:bg-blue-50 hover:text-blue-600 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-blue-400">
-                        <div class="w-28 truncate py-1 text-sm sm:w-40" title="{{.Path}}">{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}}</div>
+                    <div class="flex items-center p-1 text-gray-600 dark:text-gray-300">
+                        <div class="w-28 truncate py-1 text-sm sm:w-40">{{template "page-link" (pageLink .URL .Title .Path)}}</div>
                         <div class="mx-2 h-3 flex-1 sm:mx-4">{{template "bar" (bar .VisitCount $.MaxDomainHits "fill-blue-400")}}</div>
-                        <div class="w-14 text-right text-sm">{{.VisitCount}}</div>
-                    </a>
+                        <a href="/history?search={{$d.Domain}}{{.Path}}{{if $.Period}}&amp;period={{$.Period}}{{end}}" class="link w-14 py-1 text-right text-sm hover:underline" title="このページの履歴を見る">{{.VisitCount}}</a>
+                    </div>
                     {{end}}
                     {{if gt .OtherCount 0}}
                     <div class="flex items-center p-1 text-gray-500 dark:text-gray-400">
@@ -79,7 +79,7 @@
             {{range .RecentVisits}}
             <div class="flex items-start justify-between gap-4 border-b border-gray-200 pb-3 last:border-0 last:pb-0 dark:border-gray-700">
                 <div class="min-w-0 flex-1">
-                    <p class="truncate text-sm font-medium text-gray-900 dark:text-gray-100">{{if .Title}}{{.Title}}{{else}}(タイトルなし){{end}}</p>
+                    <p class="truncate text-sm font-medium text-gray-900 dark:text-gray-100">{{template "page-link" (pageLink .URL .Title "(タイトルなし)")}}</p>
                     <p class="truncate text-sm text-gray-500 dark:text-gray-400">{{.Domain}}</p>
                 </div>
                 <time class="flex-shrink-0 text-xs text-gray-500 dark:text-gray-400">{{formatTime .VisitTime}}</time>

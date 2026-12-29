@@ -50,6 +50,7 @@ type DailyStats struct {
 
 // PathStats はパス別の統計情報
 type PathStats struct {
+	URL        string `json:"url"` // パスが同じURLのうち、最も訪問の多いもの
 	Path       string `json:"path"`
 	Title      string `json:"title"`
 	VisitCount int    `json:"visit_count"`

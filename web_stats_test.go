@@ -81,7 +81,10 @@ func TestGetDomainPathStats(t *testing.T) {
 	if github.Domain != "github.com" || github.TotalCount != 11 || !github.HasPaths {
 		t.Errorf("1位 = %+v", github)
 	}
-	want := []PathStats{{"/nyasuto/hist", "hist repo", 6}, {"/a", "gist", 3}}
+	want := []PathStats{
+		{"https://github.com/nyasuto/hist", "/nyasuto/hist", "hist repo", 6},
+		{"https://gist.github.com/a", "/a", "gist", 3},
+	}
 	if !slices.Equal(github.Paths, want) {
 		t.Errorf("パス = %+v, want %+v", github.Paths, want)
 	}

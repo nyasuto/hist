@@ -297,6 +297,32 @@ func TestWebEscaping(t *testing.T) {
 	assertContains(t, "履歴", body, `data-address="javascript:alert(1)"`, `data-address="https://example.com/%E3%81%82?q=&#34;x&#34;"`)
 }
 
+// TestPageLinks は一覧のタイトルから、元のページを新しいタブで直接開けることのテスト
+func TestPageLinks(t *testing.T) {
+	now := time.Now()
+	handler, _ := newTestServer(t, nil,
+		testVisits{"https://www.example.com/watch?v=1&t=2", nil, "よく見る動画", 3, now},
+		testVisits{"https://www.example.com/watch?v=2", nil, "別の動画", 1, now},
+		testVisits{"https://www.example.com/other", nil, "", 1, now},
+		testVisits{"javascript://www.example.com/%0aalert(1)", nil, "開けないページ", 1, now})
+
+	const newTab = ` target="_blank" rel="noopener noreferrer"`
+	link := func(u string) string { return `<a href="` + u + `"` + newTab }
+	dashboard := get(t, handler, "/", 200).Body.String()
+	detail := get(t, handler, "/domain?d=example.com", 200).Body.String()
+
+	// ダッシュボードでは、同じパスのうち最もよく見たURLを開く。訪問数からは履歴を見られる
+	assertContains(t, "ダッシュボード", dashboard, link("https://www.example.com/watch?v=1&amp;t=2"), link("https://www.example.com/other"),
+		`href="/history?search=example.com%2fwatch"`)
+	assertContains(t, "ドメイン詳細", detail, link("https://www.example.com/watch?v=1&amp;t=2"), link("https://www.example.com/watch?v=2"), "(タイトルなし)</a>")
+	for name, body := range map[string]string{"ダッシュボード": dashboard, "ドメイン詳細": detail} {
+		assertContains(t, name, body, ">開けないページ</span>")
+		if strings.Contains(body, `href="javascript:`) || strings.Contains(body, "ZgotmplZ") {
+			t.Errorf("%s: Webページ以外へのリンクがある", name)
+		}
+	}
+}
+
 // TestNoExternalResources は、どのページも外部のファイルやインラインのスクリプトに頼らないことのテスト
 func TestNoExternalResources(t *testing.T) {
 	handler, _ := newTestServer(t, nil, testVisits{"https://example.com/a", "example", "A", 60, time.Now()})
