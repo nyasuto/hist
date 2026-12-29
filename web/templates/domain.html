@@ -12,12 +12,22 @@
     {{end}}
 </nav>
 
-<div class="card">
-    <h2 class="card-title mb-4">コンテンツ一覧（訪問数順）</h2>
+{{if .Ignored}}
+<p class="notice mb-6" role="status">{{.Ignored}}件をイグノアリストに追加しました。<a href="/ignore{{if .Period}}?period={{.Period}}{{end}}" class="link underline">イグノアリストを見る</a></p>
+{{end}}
+
+<form method="POST" action="/ignore" class="card" data-select-form>
+    <input type="hidden" name="d" value="{{.Domain}}">
+    {{if .Period}}<input type="hidden" name="period" value="{{.Period}}">{{end}}
+    <div class="sticky top-0 z-10 mb-2 flex flex-wrap items-center justify-between gap-3 bg-white py-2 dark:bg-gray-800">
+        <h2 class="card-title">コンテンツ一覧（訪問数順）</h2>
+        {{if .Contents}}<button type="submit" class="btn" data-select-submit>選んだページをイグノアリストに追加</button>{{end}}
+    </div>
     {{if .Contents}}
     <table class="w-full table-fixed divide-y divide-gray-200 dark:divide-gray-700">
         <thead class="bg-gray-50 text-left text-xs font-medium text-gray-500 dark:bg-gray-900 dark:text-gray-400">
             <tr>
+                <th scope="col" class="w-12"><span class="sr-only">選択</span></th>
                 <th scope="col" class="px-3 py-3 sm:px-6">タイトル</th>
                 <th scope="col" class="w-20 px-3 py-3 text-right sm:w-28 sm:px-6">訪問数</th>
                 <th scope="col" class="hidden w-64 px-6 py-3 md:table-cell"><span class="sr-only">訪問数のグラフ</span></th>
@@ -26,6 +36,7 @@
         <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
             {{range .Contents}}
             <tr class="hover:bg-gray-50 dark:hover:bg-gray-700">
+                <td><label class="flex cursor-pointer justify-center py-6"><input type="checkbox" name="url" value="{{.URL}}" class="h-4 w-4" autocomplete="off" aria-label="{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}} を選ぶ"></label></td>
                 <td class="px-3 py-4 sm:px-6">
                     <div class="truncate text-sm font-medium text-gray-900 dark:text-gray-100">{{template "page-link" (pageLink .URL .Title "(タイトルなし)")}}</div>
                     <div class="truncate text-xs text-gray-500 dark:text-gray-400" title="{{.URL}}">{{.Path}}</div>
@@ -39,6 +50,6 @@
     {{else}}
     <p class="text-gray-500 dark:text-gray-400">この期間の訪問はありません</p>
     {{end}}
-</div>
+</form>
 {{template "foot" .}}
 {{end}}

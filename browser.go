@@ -75,9 +75,10 @@ func runArchiveCommand(config Config, in io.Reader, out io.Writer) error {
 			return err
 		}
 	}
-	// イグノアリストのドメインも消せるようにする
+	// イグノアリストのドメインやページも消せるようにする
 	filter := config.Filter
 	filter.IgnoreDomains = nil
+	filter.IgnoreURLs = nil
 
 	count, err := countArchivedVisits(path, config.Browser, config.Profile, filter)
 	if err != nil {

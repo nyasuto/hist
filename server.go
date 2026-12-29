@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -104,6 +105,11 @@ type WebServer struct {
 	host          string
 	port          int
 	ignoreDomains []string
+	noIgnore      bool
+	archivePath   string // イグノアリストのページの保存先
+
+	ignoreMu   sync.RWMutex
+	ignoreURLs []string
 }
 
 // NewWebServer は新しいWebServerを作成
@@ -115,6 +121,11 @@ func NewWebServer(source *historySource, config Config) (*WebServer, error) {
 		return nil, fmt.Errorf("テンプレートの解析に失敗: %w", err)
 	}
 
+	archivePath, err := getArchivePath()
+	if err != nil {
+		return nil, err
+	}
+
 	return &WebServer{
 		db:            source.db,
 		source:        source,
@@ -122,6 +133,9 @@ func NewWebServer(source *historySource, config Config) (*WebServer, error) {
 		host:          config.Host,
 		port:          config.Port,
 		ignoreDomains: config.Filter.IgnoreDomains,
+		noIgnore:      config.NoIgnore,
+		archivePath:   archivePath,
+		ignoreURLs:    config.Filter.IgnoreURLs,
 	}, nil
 }
 
@@ -159,7 +173,8 @@ func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
+		// 外部には送らない。no-referrer だと、hist自身のフォームの送信元（Origin）も分からなくなる
+		w.Header().Set("Referrer-Policy", "same-origin")
 		next.ServeHTTP(w, r)
 	})
 }
@@ -174,6 +189,9 @@ func (s *WebServer) handler() http.Handler {
 	mux.HandleFunc("/history", s.handleHistory)
 	mux.HandleFunc("/history/export", s.handleExport)
 	mux.HandleFunc("/stats", s.handleStatsPage)
+	mux.HandleFunc("GET /ignore", s.handleIgnoreList)
+	mux.HandleFunc("POST /ignore", s.handleIgnoreAdd)
+	mux.HandleFunc("POST /ignore/remove", s.handleIgnoreRemove)
 
 	// APIハンドラー
 	mux.HandleFunc("/api/stats", s.handleAPIStats)
@@ -185,7 +203,8 @@ func (s *WebServer) handler() http.Handler {
 	// 静的ファイル
 	mux.Handle("/static/", http.FileServer(http.FS(webFS)))
 
-	handler := securityHeaders(s.refreshHistory(mux))
+	// ほかのサイトのページから、イグノアリストを変えられないようにする
+	handler := securityHeaders(http.NewCrossOriginProtection().Handler(s.refreshHistory(mux)))
 	if isLoopbackHost(s.host) {
 		return requireLoopbackHost(handler)
 	}
@@ -212,7 +231,7 @@ func (s *WebServer) Start() error {
 		log.Printf("Web server starting at http://localhost:%d", s.port)
 	} else {
 		log.Printf("Web server starting at %s", addr)
-		log.Printf("警告: 同じネットワークのほかの端末からも、認証なしで閲覧履歴を見られます")
+		log.Printf("警告: 同じネットワークのほかの端末からも、認証なしで閲覧履歴を見たり、イグノアリストを変えたりできます")
 	}
 	return http.ListenAndServe(addr, s.handler())
 }
@@ -280,12 +299,15 @@ type DomainDetailData struct {
 	TotalVisits int
 	Contents    []ContentStats
 	MaxHits     int
+	Ignored     int // 直前にイグノアリストへ追加した数
 }
 
 // periodFilter はURLの period に合わせた絞り込み条件を返す
 func (s *WebServer) periodFilter(r *http.Request) (webPeriod, SearchFilter) {
 	period := parseWebPeriod(r.URL.Query().Get("period"))
-	return period, SearchFilter{From: period.start(time.Now()), IgnoreDomains: s.ignoreDomains}
+	filter := s.newFilter()
+	filter.From = period.start(time.Now())
+	return period, filter
 }
 
 // formatFilterDate は日付の条件を入力欄の形式にする。指定がなければ空
@@ -358,6 +380,7 @@ func (s *WebServer) handleDomainDetail(w http.ResponseWriter, r *http.Request) {
 		Domain:      domain,
 		TotalVisits: total,
 		Contents:    contents,
+		Ignored:     positiveParam(r, "ignored", 0),
 	}
 	if len(contents) > 0 {
 		data.MaxHits = contents[0].VisitCount
@@ -423,7 +446,9 @@ func (d HistoryPageData) ExportURL(format string) string {
 // 日付の指定がなければ、ダッシュボードで選んだ期間を引き継ぐ
 func (s *WebServer) historyFilter(r *http.Request) SearchFilter {
 	q := r.URL.Query()
-	filter := SearchFilter{Keyword: q.Get("search"), Domain: q.Get("domain"), IgnoreDomains: s.ignoreDomains}
+	filter := s.newFilter()
+	filter.Keyword = q.Get("search")
+	filter.Domain = q.Get("domain")
 	if !q.Has("from") && !q.Has("to") {
 		filter.From = parseWebPeriod(q.Get("period")).start(time.Now())
 		return filter
@@ -455,7 +480,7 @@ func (s *WebServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	domains, err := getAllDomains(s.db, s.ignoreDomains)
+	domains, err := getAllDomains(s.db, s.newFilter())
 	if err != nil {
 		s.renderError(w, err)
 		return
@@ -513,7 +538,7 @@ func (s *WebServer) handleExport(w http.ResponseWriter, r *http.Request) {
 
 // handleAPIStats は統計データをJSONで返す
 func (s *WebServer) handleAPIStats(w http.ResponseWriter, r *http.Request) {
-	filter := SearchFilter{IgnoreDomains: s.ignoreDomains}
+	filter := s.newFilter()
 	total, err := getFilteredVisitCount(s.db, filter)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -542,7 +567,7 @@ func (s *WebServer) handleAPIStats(w http.ResponseWriter, r *http.Request) {
 // handleAPIHistory は履歴データをJSONで返す
 func (s *WebServer) handleAPIHistory(w http.ResponseWriter, r *http.Request) {
 	limit := positiveParam(r, "limit", WebPageSize)
-	visits, err := getRecentVisitsWithOffset(s.db, limit, 0, SearchFilter{IgnoreDomains: s.ignoreDomains})
+	visits, err := getRecentVisitsWithOffset(s.db, limit, 0, s.newFilter())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -599,7 +624,8 @@ func (s *WebServer) handleStatsPage(w http.ResponseWriter, r *http.Request) {
 	domainQuery := r.URL.Query().Get("domain")
 	days := positiveParam(r, "days", WebDefaultDays)
 
-	filter := SearchFilter{Domain: domainQuery, IgnoreDomains: s.ignoreDomains}
+	filter := s.newFilter()
+	filter.Domain = domainQuery
 
 	hourlyStats, err := getHourlyStats(s.db, filter)
 	if err != nil {
@@ -619,7 +645,7 @@ func (s *WebServer) handleStatsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	domains, err := getAllDomains(s.db, s.ignoreDomains)
+	domains, err := getAllDomains(s.db, s.newFilter())
 	if err != nil {
 		s.renderError(w, err)
 		return
@@ -639,7 +665,8 @@ func (s *WebServer) handleStatsPage(w http.ResponseWriter, r *http.Request) {
 // handleAPIStatsHourly は時間帯別統計をJSONで返す
 func (s *WebServer) handleAPIStatsHourly(w http.ResponseWriter, r *http.Request) {
 	domainQuery := r.URL.Query().Get("domain")
-	filter := SearchFilter{Domain: domainQuery, IgnoreDomains: s.ignoreDomains}
+	filter := s.newFilter()
+	filter.Domain = domainQuery
 
 	hourlyStats, err := getHourlyStats(s.db, filter)
 	if err != nil {
@@ -655,7 +682,8 @@ func (s *WebServer) handleAPIStatsDaily(w http.ResponseWriter, r *http.Request) 
 	domainQuery := r.URL.Query().Get("domain")
 	days := positiveParam(r, "days", WebDefaultDays)
 
-	filter := SearchFilter{Domain: domainQuery, IgnoreDomains: s.ignoreDomains}
+	filter := s.newFilter()
+	filter.Domain = domainQuery
 	dailyStats, err := getDailyStats(s.db, days, filter)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -667,7 +695,7 @@ func (s *WebServer) handleAPIStatsDaily(w http.ResponseWriter, r *http.Request) 
 
 // handleAPIDomains はドメイン一覧をJSONで返す
 func (s *WebServer) handleAPIDomains(w http.ResponseWriter, r *http.Request) {
-	domains, err := getAllDomains(s.db, s.ignoreDomains)
+	domains, err := getAllDomains(s.db, s.newFilter())
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

@@ -180,12 +180,12 @@ func getContentStatsByDomain(db *sql.DB, domain string, limit int, filter Search
 }
 
 // getAllDomains は絞り込みの候補にするドメインを名前順で取得
-// domain_expansionがないURLは、ホスト名を候補にする
-func getAllDomains(db *sql.DB, ignoreDomains []string) ([]string, error) {
+// domain_expansionがないURLは、ホスト名を候補にする。条件はイグノアリストだけを使う
+func getAllDomains(db *sql.DB, filter SearchFilter) ([]string, error) {
 	query, args := NewQueryBuilder(`
 		SELECT DISTINCT COALESCE(NULLIF(hi.domain_expansion, ''), ` + urlHostExpr + `) as domain
 		FROM history_items hi
-		WHERE 1=1`).WithIgnoreDomains(ignoreDomains).Build()
+		WHERE 1=1`).WithIgnoreDomains(filter.IgnoreDomains).WithIgnoreURLs(filter.IgnoreURLs).Build()
 	rows, err := db.Query(query+" ORDER BY domain", args...)
 	if err != nil {
 		return nil, fmt.Errorf("ドメイン一覧の取得に失敗: %w", err)
