@@ -4,9 +4,12 @@ import (
 	"database/sql"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -141,15 +144,41 @@ func getDBPath() (string, error) {
 	return filepath.Join(homeDir, SafariHistoryPath), nil
 }
 
-// openDB はSafari履歴DBを開く（読み取り専用）
+// openDB は履歴DBを読み取り専用で開き、読み取れることを確認する
 func openDB(dbPath string) (*sql.DB, error) {
-	// 読み取り専用モードで開く
-	db, err := sql.Open(SQLiteDriver, dbPath+SQLiteReadOnlyMode)
+	// SQLiteのエラーでは原因を区別しにくいため、先にファイルとして開いて確かめる
+	f, err := os.Open(dbPath)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, fmt.Errorf("履歴のファイルが見つかりません: %s", dbPath)
+	case errors.Is(err, fs.ErrPermission):
+		return nil, fmt.Errorf("履歴のファイルを読む権限がありません: %s\n%s", dbPath, fullDiskAccessHelp)
+	case err != nil:
+		return nil, fmt.Errorf("データベースを開けませんでした: %w", err)
+	}
+	_ = f.Close()
+
+	// mode=ro は file: で始まるURIで指定したときだけ有効になる
+	dsn := url.URL{Scheme: "file", Path: dbPath, RawQuery: SQLiteReadOnlyQuery}
+	db, err := sql.Open(SQLiteDriver, dsn.String())
 	if err != nil {
 		return nil, fmt.Errorf("データベースを開けませんでした: %w", err)
 	}
+
+	// sql.Open は接続しないため、実際に読めるかをここで確かめる
+	var version int
+	if err := db.QueryRow("PRAGMA schema_version").Scan(&version); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("データベースを読み取れませんでした: %w", err)
+	}
 	return db, nil
 }
+
+// fullDiskAccessHelp は権限エラーのときに表示する案内
+const fullDiskAccessHelp = `macOSでは、ターミナルに「フルディスクアクセス」の許可が必要です。
+  1. 「システム設定」>「プライバシーとセキュリティ」>「フルディスクアクセス」を開く
+  2. お使いのターミナルをオンにする
+  3. ターミナルを再起動して、もう一度実行する`
 
 // convertToTimestamp は時刻をCore Data timestamp形式に変換
 func convertToTimestamp(t time.Time) float64 {
@@ -251,12 +280,19 @@ func executeHistoryQuery(db *sql.DB, query string, args []interface{}) ([]Histor
 	return visits, nil
 }
 
+// ドメイン統計用のベースクエリ（ほかの統計と同じく history_visits の件数を数える）
+const domainStatsBaseQuery = `
+	SELECT hi.url, COUNT(*)
+	FROM history_visits hv
+	JOIN history_items hi ON hv.history_item = hi.id
+	WHERE 1=1`
+
 // getDomainStats はドメイン別の訪問統計を取得（URLからドメインを抽出）
 func getDomainStats(db *sql.DB, limit int, filter SearchFilter) ([]DomainStats, error) {
-	// 全てのURLとvisit_countを取得
-	query := `SELECT hi.url, hi.visit_count FROM history_items hi`
+	qb := NewQueryBuilder(domainStatsBaseQuery).WithFilter(filter).GroupBy("hi.id")
+	query, args := qb.Build()
 
-	rows, err := db.Query(query)
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("ドメイン統計の取得に失敗: %w", err)
 	}
@@ -275,11 +311,6 @@ func getDomainStats(db *sql.DB, limit int, filter SearchFilter) ([]DomainStats, 
 			domain = "不明"
 		}
 
-		// イグノアリストチェック
-		if shouldIgnoreDomain(domain, filter.IgnoreDomains) {
-			continue
-		}
-
 		domainCounts[domain] += visitCount
 	}
 
@@ -289,7 +320,10 @@ func getDomainStats(db *sql.DB, limit int, filter SearchFilter) ([]DomainStats, 
 		stats = append(stats, DomainStats{Domain: domain, VisitCount: count})
 	}
 	sort.Slice(stats, func(i, j int) bool {
-		return stats[i].VisitCount > stats[j].VisitCount
+		if stats[i].VisitCount != stats[j].VisitCount {
+			return stats[i].VisitCount > stats[j].VisitCount
+		}
+		return stats[i].Domain < stats[j].Domain // 同数のときも順番を一定にする
 	})
 
 	// limitで制限
@@ -960,7 +994,7 @@ func setupDatabase() (*sql.DB, error) {
 // runInteractiveOrWebMode はインタラクティブまたはWebモードを実行する
 func runInteractiveOrWebMode(db *sql.DB, config Config) error {
 	if config.Interactive {
-		return runInteractiveMode(db)
+		return runInteractiveMode(db, config.Filter)
 	}
 	if config.Serve {
 		server, err := NewWebServer(db, config.Host, config.Port)
@@ -977,8 +1011,8 @@ func runCLIMode(db *sql.DB, config Config) error {
 	var result AnalysisResult
 	var err error
 
-	// 総訪問数を取得
-	result.TotalVisits, err = getTotalVisits(db)
+	// 条件に合う総訪問数を取得
+	result.TotalVisits, err = getFilteredVisitCount(db, config.Filter)
 	if err != nil {
 		return fmt.Errorf("総訪問数の取得に失敗: %w", err)
 	}
