@@ -849,7 +849,14 @@ func parseFlags() Config {
 	ignoreList := flag.Bool("ignore-list", false, "イグノアリストを表示")
 	noIgnore := flag.Bool("no-ignore", false, "イグノアリストを無視して実行")
 
+	showVersion := flag.Bool("version", false, "バージョンを表示")
+
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println(versionString())
+		os.Exit(0)
+	}
 
 	// イグノアリスト管理コマンドの処理
 	if *ignoreList {

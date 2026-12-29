@@ -4,12 +4,45 @@ on:
   push:
     tags:
       - 'v*'
+  # リリースに関わる変更は、公開せずにビルドとインストールだけ試す
+  pull_request:
+    branches: [main]
+    paths:
+      - '.goreleaser.yaml'
+      - '.github/workflows/release.yml'
+      - 'go.mod'
+      - 'go.sum'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  # トークンが使えないと、GitHub Releaseを公開した後にtapの更新だけ失敗するため、先に確かめる。
+  # PRでは警告にとどめる（Dependabotやforkのプルリクエストにはシークレットが渡らない）
+  tap-token:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Homebrew tap token
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            problem="HOMEBREW_TAP_TOKEN が設定されていません"
+          elif [ "$(gh api repos/nyasuto/homebrew-tap --jq .permissions.push)" != "true" ]; then
+            problem="HOMEBREW_TAP_TOKEN で nyasuto/homebrew-tap を使えません（期限切れなど）"
+          else
+            echo "HOMEBREW_TAP_TOKEN は有効です"
+            exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            echo "::warning::$problem"
+          else
+            echo "::error::$problem"
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+
+  snapshot:
+    if: github.event_name == 'pull_request'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -19,13 +52,48 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: '1.23'
+          go-version-file: go.mod
+
+      - name: Build without publishing
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: '~> v2'
+          args: release --snapshot --clean
+        env:
+          HOMEBREW_TAP_TOKEN: unused
+
+      - name: Install the generated cask
+        run: |
+          file dist/hist_darwin_*/hist
+          brew tap-new --no-git local/snapshot
+          casks="$(brew --repository local/snapshot)/Casks"
+          mkdir -p "$casks"
+          sed -E "s#https://github.com/[^\"]*/#file://$PWD/dist/#" dist/homebrew/Casks/hist.rb | tee "$casks/hist.rb"
+          brew install --cask local/snapshot/hist
+          hist -version
+
+  release:
+    if: github.event_name == 'push'
+    needs: tap-token
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
-          version: latest
+          version: '~> v2'
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
