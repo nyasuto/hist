@@ -70,7 +70,7 @@ func TestGetDomainPathStats(t *testing.T) {
 		testVisits{"about:blank", nil, "", 20, now},
 	)
 
-	stats, err := getDomainPathStats(db, 0, 2, SearchFilter{})
+	stats, err := getDomainPathStats(newSQLiteRepository(db), 0, 2, SearchFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestGetDomainPathStats(t *testing.T) {
 		t.Error("google.comのパスは1つのはず")
 	}
 
-	limited, err := getDomainPathStats(db, 1, 5, SearchFilter{})
+	limited, err := getDomainPathStats(newSQLiteRepository(db), 1, 5, SearchFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestStatsFilters(t *testing.T) {
 	)
 	recent := SearchFilter{From: now.AddDate(0, 0, -7), IgnoreDomains: []string{"youtube.com"}}
 
-	stats, err := getDomainPathStats(db, 0, 5, recent)
+	stats, err := getDomainPathStats(newSQLiteRepository(db), 0, 5, recent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestStatsFilters(t *testing.T) {
 		t.Errorf("7日間のドメイン別統計 = %+v", stats)
 	}
 
-	contents, total, err := getContentStatsByDomain(db, "github.com", 10, recent)
+	contents, total, err := getContentStatsByDomain(newSQLiteRepository(db), "github.com", 10, recent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestStatsFilters(t *testing.T) {
 	}
 
 	// 全期間では、URLごとに最新のタイトルを使い、件数を制限しても合計は変わらない
-	contents, total, err = getContentStatsByDomain(db, "github.com", 1, SearchFilter{})
+	contents, total, err = getContentStatsByDomain(newSQLiteRepository(db), "github.com", 1, SearchFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +143,7 @@ func TestStatsFilters(t *testing.T) {
 		t.Errorf("全期間のコンテンツ = %d件 %+v", total, contents)
 	}
 
-	contents, total, err = getContentStatsByDomain(db, "notexist.com", 10, SearchFilter{})
+	contents, total, err = getContentStatsByDomain(newSQLiteRepository(db), "notexist.com", 10, SearchFilter{})
 	if err != nil || len(contents) != 0 || total != 0 {
 		t.Errorf("存在しないドメイン = %d件 %+v, %v", total, contents, err)
 	}
@@ -164,7 +164,7 @@ func TestGetAllDomains(t *testing.T) {
 		testVisits{"about:blank", nil, "", 1, now},
 	)
 
-	domains, err := getAllDomains(db, SearchFilter{IgnoreDomains: []string{"youtube.com"}})
+	domains, err := newSQLiteRepository(db).Domains(SearchFilter{IgnoreDomains: []string{"youtube.com"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestGetAllDomains(t *testing.T) {
 		t.Errorf("候補 = %v, want %v", domains, want)
 	}
 	for _, d := range domains {
-		if n, err := getFilteredVisitCount(db, SearchFilter{Domain: d}); err != nil || n == 0 {
+		if n, err := newSQLiteRepository(db).VisitCount(SearchFilter{Domain: d}); err != nil || n == 0 {
 			t.Errorf("候補 %q で絞り込むと%d件: %v", d, n, err)
 		}
 	}
@@ -190,7 +190,7 @@ func TestDomainFilterQuery(t *testing.T) {
 		testVisits{"https://login.example/?next=https://learn.microsoft.com/ja", "login", "", 1, now},
 	)
 	for domain, want := range map[string]int{"learn.microsoft": 1, "learn.microsoft.com": 2, "Learn.Microsoft.com": 2, "microsoft.com": 0} {
-		if n, err := getFilteredVisitCount(db, SearchFilter{Domain: domain}); err != nil || n != want {
+		if n, err := newSQLiteRepository(db).VisitCount(SearchFilter{Domain: domain}); err != nil || n != want {
 			t.Errorf("%q = %d件, want %d: %v", domain, n, want, err)
 		}
 	}

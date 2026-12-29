@@ -41,7 +41,7 @@ func TestBuildReport(t *testing.T) {
 	})
 	filter := SearchFilter{IgnoreDomains: []string{"secret.example"}}
 
-	r, err := buildReport(db, reportKinds["week"], filter, now)
+	r, err := buildReport(newSQLiteRepository(db), reportKinds["week"], filter, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestBuildReport(t *testing.T) {
 	t.Run("最終日を指定すると、その日いっぱいまで比べる", func(t *testing.T) {
 		filter := filter
 		filter.To = day(-1, 0)
-		r, err := buildReport(db, reportKinds["week"], filter, now)
+		r, err := buildReport(newSQLiteRepository(db), reportKinds["week"], filter, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -103,7 +103,7 @@ func TestBuildReport(t *testing.T) {
 	})
 
 	t.Run("月次は30日間", func(t *testing.T) {
-		r, err := buildReport(db, reportKinds["month"], filter, now)
+		r, err := buildReport(newSQLiteRepository(db), reportKinds["month"], filter, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -115,7 +115,7 @@ func TestBuildReport(t *testing.T) {
 	t.Run("キーワードで絞ったときは、初めて訪れたドメインを出さない", func(t *testing.T) {
 		filter := filter
 		filter.Keyword = "new.example"
-		r, err := buildReport(db, reportKinds["week"], filter, now)
+		r, err := buildReport(newSQLiteRepository(db), reportKinds["week"], filter, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -130,7 +130,7 @@ func TestReportWithoutHistory(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	now := reportNow()
 
-	r, err := buildReport(db, reportKinds["week"], SearchFilter{}, now)
+	r, err := buildReport(newSQLiteRepository(db), reportKinds["week"], SearchFilter{}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestReportWithoutHistory(t *testing.T) {
 
 	// 期間より前の記録がなければ、増減も「初めて」も判断できない
 	insertVisits(t, db, []visitFixture{{"https://example.com/", "例", now.Add(-time.Hour)}})
-	r, err = buildReport(db, reportKinds["week"], SearchFilter{}, now)
+	r, err = buildReport(newSQLiteRepository(db), reportKinds["week"], SearchFilter{}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestReportWithoutHistory(t *testing.T) {
 
 	// 前の期間の途中から記録があるときは、その旨を添える
 	insertVisits(t, db, []visitFixture{{"https://example.com/", "例", now.AddDate(0, 0, -9)}})
-	r, err = buildReport(db, reportKinds["week"], SearchFilter{}, now)
+	r, err = buildReport(newSQLiteRepository(db), reportKinds["week"], SearchFilter{}, now)
 	if err != nil {
 		t.Fatal(err)
 	}

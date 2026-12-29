@@ -30,7 +30,7 @@ func newTestServer(t *testing.T, ignore []string, visits ...testVisits) (http.Ha
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = db.Close() })
 	insertTestVisits(t, db, visits...)
-	server, err := NewWebServer(&historySource{db: db, name: "Safari"},
+	server, err := NewWebServer(newTestSource(db),
 		Config{Host: DefaultWebHost, Port: DefaultWebPort, Filter: SearchFilter{IgnoreDomains: ignore}})
 	if err != nil {
 		t.Fatal(err)

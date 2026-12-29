@@ -51,7 +51,7 @@ const urlAfterScheme = `(replace(replace(replace(substr(url, instr(url, '://') +
 
 // WithIgnoreDomains は除外ドメイン条件を追加
 // サブドメインも含めて除外（例: "google" → "google.com", "accounts.google.com" 等を除外）
-// 判定は shouldIgnoreDomain と同じで、ホスト名を . で区切った並びに一致するかを見る
+// ホスト名を . で区切った並びに一致するかを見る
 func (qb *QueryBuilder) WithIgnoreDomains(domains []string) *QueryBuilder {
 	var conditions []string
 	for _, d := range domains {

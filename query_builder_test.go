@@ -239,7 +239,33 @@ func TestQueryBuilderWithIgnoreDomains(t *testing.T) {
 	}
 }
 
-// TestIgnoreDomainsMatchesGo はSQLでの除外が shouldIgnoreDomain と同じ結果になることのテスト
+// shouldIgnoreDomain はイグノアリストの仕様を書き下したもの。SQLでの判定と比べるために使う
+func shouldIgnoreDomain(domain string, ignoreDomains []string) bool {
+	for _, ignored := range ignoreDomains {
+		if ignored == "" {
+			continue
+		}
+		// 完全一致
+		if domain == ignored {
+			return true
+		}
+		// ドメインが ignored で始まる（例: youtube → youtube.com にマッチ）
+		if len(domain) > len(ignored) && domain[:len(ignored)+1] == ignored+"." {
+			return true
+		}
+		// サブドメイン（末尾が .ignored、例: google → accounts.google.com にマッチ）
+		if len(domain) > len(ignored)+1 && domain[len(domain)-len(ignored)-1:] == "."+ignored {
+			return true
+		}
+		// サブドメイン + TLD（例: google → accounts.google.com にマッチ）
+		if strings.Contains(domain, "."+ignored+".") {
+			return true
+		}
+	}
+	return false
+}
+
+// TestIgnoreDomainsMatchesGo はSQLでの除外が仕様どおりの結果になることのテスト
 func TestIgnoreDomainsMatchesGo(t *testing.T) {
 	db := setupTestDB(t)
 	defer func() { _ = db.Close() }()
@@ -261,7 +287,7 @@ func TestIgnoreDomainsMatchesGo(t *testing.T) {
 
 	for _, ignored := range []string{"example.com", "example", "google", "com", "other.test"} {
 		filter := SearchFilter{IgnoreDomains: []string{ignored}}
-		visits, err := getRecentVisitsWithOffset(db, 100, 0, filter)
+		visits, err := newSQLiteRepository(db).RecentVisits(100, 0, filter)
 		if err != nil {
 			t.Fatal(err)
 		}

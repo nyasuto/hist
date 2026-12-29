@@ -47,21 +47,22 @@ func TestIgnoreURLsFilter(t *testing.T) {
 		testVisits{`https://a.example/page?q=<&>"'`, nil, "外すページ", 5, now},
 		testVisits{"https://a.example/page", nil, "残すページ", 2, now},
 		testVisits{"https://only.example/", nil, "唯一のページ", 1, now})
+	repo := newSQLiteRepository(db)
 	filter := SearchFilter{IgnoreURLs: []string{`https://a.example/page?q=<&>"'`, "https://only.example/"}}
 
-	if n, err := getFilteredVisitCount(db, filter); err != nil || n != 2 {
+	if n, err := repo.VisitCount(filter); err != nil || n != 2 {
 		t.Errorf("訪問数 = %d, %v, want 2", n, err)
 	}
-	if visits, err := getRecentVisits(db, 2, filter); err != nil || len(visits) != 2 {
+	if visits, err := repo.RecentVisits(2, 0, filter); err != nil || len(visits) != 2 {
 		t.Errorf("履歴 = %+v, %v", visits, err)
 	}
-	if stats, err := getDomainStats(db, 10, filter); err != nil || len(stats) != 1 || stats[0].VisitCount != 2 {
+	if stats, err := repo.DomainStats(10, filter); err != nil || len(stats) != 1 || stats[0].VisitCount != 2 {
 		t.Errorf("ドメイン別 = %+v, %v", stats, err)
 	}
-	if pages, err := getTopPages(db, 10, filter); err != nil || len(pages) != 1 || pages[0].Title != "残すページ" {
+	if pages, err := getTopPages(repo, 10, filter); err != nil || len(pages) != 1 || pages[0].Title != "残すページ" {
 		t.Errorf("よく見るページ = %+v, %v", pages, err)
 	}
-	if domains, err := getAllDomains(db, filter); err != nil || len(domains) != 1 || domains[0] != "a.example" {
+	if domains, err := repo.Domains(filter); err != nil || len(domains) != 1 || domains[0] != "a.example" {
 		t.Errorf("ドメインの候補 = %v, %v", domains, err)
 	}
 }
@@ -208,7 +209,7 @@ func TestWebIgnoreRejectsOtherSites(t *testing.T) {
 // TestWebNoIgnore は -no-ignore のとき、リストは見られるが絞り込みには使わないことのテスト
 func TestWebNoIgnore(t *testing.T) {
 	_, db := newTestServer(t, nil, testVisits{"https://example.com/", nil, "ページ", 1, time.Now()})
-	server, err := NewWebServer(&historySource{db: db, name: "Safari"}, Config{Host: DefaultWebHost, NoIgnore: true})
+	server, err := NewWebServer(newTestSource(db), Config{Host: DefaultWebHost, NoIgnore: true})
 	if err != nil {
 		t.Fatal(err)
 	}

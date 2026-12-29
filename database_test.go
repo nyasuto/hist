@@ -16,7 +16,9 @@ func createHistoryFile(t *testing.T, path string) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if _, err := db.Exec(`PRAGMA journal_mode = WAL; CREATE TABLE history_visits (id INTEGER PRIMARY KEY)`); err != nil {
+	if _, err := db.Exec(`PRAGMA journal_mode = WAL; 
+		CREATE TABLE history_items (id INTEGER PRIMARY KEY, url TEXT);
+		CREATE TABLE history_visits (id INTEGER PRIMARY KEY, history_item INTEGER)`); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -32,7 +34,7 @@ func TestOpenDBReadOnly(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 
-	if _, err := getTotalVisits(db); err != nil {
+	if _, err := newSQLiteRepository(db).VisitCount(SearchFilter{}); err != nil {
 		t.Errorf("読み取れない: %v", err)
 	}
 	if _, err := db.Exec(`INSERT INTO history_visits DEFAULT VALUES`); err == nil {

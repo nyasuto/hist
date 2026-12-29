@@ -67,7 +67,7 @@ func TestGetTopPages(t *testing.T) {
 	})
 
 	t.Run("計測用パラメータの違いをまとめる", func(t *testing.T) {
-		pages, err := getTopPages(db, 10, SearchFilter{})
+		pages, err := getTopPages(newSQLiteRepository(db), 10, SearchFilter{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -97,7 +97,7 @@ func TestGetTopPages(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pages, err := getTopPages(db, tt.limit, tt.filter)
+			pages, err := getTopPages(newSQLiteRepository(db), tt.limit, tt.filter)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -119,7 +119,7 @@ func TestWriteCSVTopPages(t *testing.T) {
 		LastVisit: time.Date(2026, 6, 10, 12, 0, 0, 0, time.Local),
 	}}}
 	var buf bytes.Buffer
-	if err := writeCSV(&buf, result, false, false, false, false, ','); err != nil {
+	if err := (csvFormatter{delimiter: ','}).Format(&buf, result); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := csv.NewReader(&buf).ReadAll()

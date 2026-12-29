@@ -63,7 +63,7 @@ func (s *WebServer) handleIgnoreAdd(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 履歴にあるページだけを、タイトルと一緒に登録する
-	stats, err := getURLStats(s.db, SearchFilter{})
+	stats, err := s.repo.URLStats(SearchFilter{})
 	if err != nil {
 		s.renderError(w, err)
 		return

@@ -2,17 +2,13 @@ package main
 
 import (
 	"database/sql"
-	"encoding/csv"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -229,158 +225,6 @@ func extractDomain(urlStr string) string {
 	return rest[:end]
 }
 
-// 履歴取得用のベースクエリ
-const historyBaseQuery = `
-	SELECT
-		hi.url,
-		COALESCE(hv.title, '') as title,
-		COALESCE(hi.domain_expansion, '') as domain,
-		hv.visit_time
-	FROM history_visits hv
-	JOIN history_items hi ON hv.history_item = hi.id
-	WHERE 1=1`
-
-// getRecentVisits は最近の訪問履歴を取得
-func getRecentVisits(db *sql.DB, limit int, filter SearchFilter) ([]HistoryVisit, error) {
-	// イグノアリストがある場合、多めに取得してGoでフィルタ
-	fetchLimit := limit
-	if len(filter.IgnoreDomains) > 0 {
-		fetchLimit = limit * 3 // フィルタ後にlimit件取得できるよう多めに
-	}
-
-	qb := NewQueryBuilder(historyBaseQuery).
-		WithFilter(filter).
-		OrderByDesc("hv.visit_time").
-		Limit(fetchLimit)
-
-	query, args := qb.Build()
-	visits, err := executeHistoryQuery(db, query, args)
-	if err != nil {
-		return nil, err
-	}
-
-	// イグノアリストでフィルタ（URLから抽出したドメインも考慮）
-	if len(filter.IgnoreDomains) > 0 {
-		var filtered []HistoryVisit
-		for _, v := range visits {
-			if !shouldIgnoreDomain(v.Domain, filter.IgnoreDomains) {
-				filtered = append(filtered, v)
-				if len(filtered) >= limit {
-					break
-				}
-			}
-		}
-		return filtered, nil
-	}
-
-	return visits, nil
-}
-
-// executeHistoryQuery は履歴クエリを実行して結果を返す
-func executeHistoryQuery(db *sql.DB, query string, args []interface{}) ([]HistoryVisit, error) {
-	rows, err := db.Query(query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("履歴の取得に失敗: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	var visits []HistoryVisit
-	for rows.Next() {
-		var v HistoryVisit
-		var visitTime float64
-		if err := rows.Scan(&v.URL, &v.Title, &v.Domain, &visitTime); err != nil {
-			return nil, fmt.Errorf("行の読み取りに失敗: %w", err)
-		}
-		v.VisitTime = convertCoreDataTimestamp(visitTime)
-		// domain_expansionが空の場合、URLからドメインを抽出
-		if v.Domain == "" {
-			v.Domain = extractDomain(v.URL)
-		}
-		visits = append(visits, v)
-	}
-	return visits, nil
-}
-
-// ドメイン統計用のベースクエリ（ほかの統計と同じく history_visits の件数を数える）
-const domainStatsBaseQuery = `
-	SELECT hi.url, COUNT(*)
-	FROM history_visits hv
-	JOIN history_items hi ON hv.history_item = hi.id
-	WHERE 1=1`
-
-// getDomainStats はドメイン別の訪問統計を取得（URLからドメインを抽出）
-func getDomainStats(db *sql.DB, limit int, filter SearchFilter) ([]DomainStats, error) {
-	qb := NewQueryBuilder(domainStatsBaseQuery).WithFilter(filter).GroupBy("hi.id")
-	query, args := qb.Build()
-
-	rows, err := db.Query(query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("ドメイン統計の取得に失敗: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	// URLからドメインを抽出して集計
-	domainCounts := make(map[string]int)
-	for rows.Next() {
-		var url string
-		var visitCount int
-		if err := rows.Scan(&url, &visitCount); err != nil {
-			return nil, fmt.Errorf("行の読み取りに失敗: %w", err)
-		}
-		domain := extractDomain(url)
-		if domain == "" {
-			domain = "不明"
-		}
-
-		domainCounts[domain] += visitCount
-	}
-
-	// スライスに変換してソート
-	var stats []DomainStats
-	for domain, count := range domainCounts {
-		stats = append(stats, DomainStats{Domain: domain, VisitCount: count})
-	}
-	sort.Slice(stats, func(i, j int) bool {
-		if stats[i].VisitCount != stats[j].VisitCount {
-			return stats[i].VisitCount > stats[j].VisitCount
-		}
-		return stats[i].Domain < stats[j].Domain // 同数のときも順番を一定にする
-	})
-
-	// limitで制限
-	if limit > 0 && len(stats) > limit {
-		stats = stats[:limit]
-	}
-
-	return stats, nil
-}
-
-// shouldIgnoreDomain はドメインがイグノアリストに含まれるかチェック
-func shouldIgnoreDomain(domain string, ignoreDomains []string) bool {
-	for _, ignored := range ignoreDomains {
-		if ignored == "" {
-			continue
-		}
-		// 完全一致
-		if domain == ignored {
-			return true
-		}
-		// ドメインが ignored で始まる（例: youtube → youtube.com にマッチ）
-		if len(domain) > len(ignored) && domain[:len(ignored)+1] == ignored+"." {
-			return true
-		}
-		// サブドメイン（末尾が .ignored、例: google → accounts.google.com にマッチ）
-		if len(domain) > len(ignored)+1 && domain[len(domain)-len(ignored)-1:] == "."+ignored {
-			return true
-		}
-		// サブドメイン + TLD（例: google → accounts.google.com にマッチ）
-		if strings.Contains(domain, "."+ignored+".") {
-			return true
-		}
-	}
-	return false
-}
-
 // extractPath はURLからパス部分を抽出（クエリパラメータは除外）
 func extractPath(urlStr string) string {
 	// プロトコル部分を探す
@@ -449,285 +293,6 @@ func extractBaseDomain(domain string) string {
 
 	// 通常のドメイン: 最後の2つの部分を返す
 	return strings.Join(parts[len(parts)-2:], ".")
-}
-
-// 訪問時刻取得用のベースクエリ
-const visitTimeBaseQuery = `
-	SELECT hv.visit_time FROM history_visits hv
-	JOIN history_items hi ON hv.history_item = hi.id
-	WHERE 1=1`
-
-// getHourlyStats は時間帯別の訪問統計を取得
-func getHourlyStats(db *sql.DB, filter SearchFilter) ([]HourlyStats, error) {
-	qb := NewQueryBuilder(visitTimeBaseQuery).WithFilter(filter)
-	query, args := qb.Build()
-
-	rows, err := db.Query(query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("時間帯統計の取得に失敗: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	hourCounts := make(map[int]int)
-	for rows.Next() {
-		var visitTime float64
-		if err := rows.Scan(&visitTime); err != nil {
-			return nil, fmt.Errorf("行の読み取りに失敗: %w", err)
-		}
-		t := convertCoreDataTimestamp(visitTime)
-		hourCounts[t.Hour()]++
-	}
-
-	var stats []HourlyStats
-	for hour := 0; hour < 24; hour++ {
-		stats = append(stats, HourlyStats{
-			Hour:       hour,
-			VisitCount: hourCounts[hour],
-		})
-	}
-	return stats, nil
-}
-
-// getDailyStats は日別の訪問統計を取得（過去N日間）
-func getDailyStats(db *sql.DB, days int, filter SearchFilter) ([]DailyStats, error) {
-	qb := NewQueryBuilder(visitTimeBaseQuery).WithFilter(filter)
-	query, args := qb.Build()
-
-	rows, err := db.Query(query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("日別統計の取得に失敗: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	dateCounts := make(map[string]int)
-	cutoff := time.Now().AddDate(0, 0, -days)
-
-	for rows.Next() {
-		var visitTime float64
-		if err := rows.Scan(&visitTime); err != nil {
-			return nil, fmt.Errorf("行の読み取りに失敗: %w", err)
-		}
-		t := convertCoreDataTimestamp(visitTime)
-		if t.After(cutoff) {
-			dateStr := t.Format(TimeFormatDate)
-			dateCounts[dateStr]++
-		}
-	}
-
-	var stats []DailyStats
-	for date, count := range dateCounts {
-		stats = append(stats, DailyStats{
-			Date:       date,
-			VisitCount: count,
-		})
-	}
-
-	// 日付でソート
-	sort.Slice(stats, func(i, j int) bool {
-		return stats[i].Date > stats[j].Date
-	})
-
-	return stats, nil
-}
-
-// getTotalVisits は総訪問数を取得
-func getTotalVisits(db *sql.DB) (int, error) {
-	var count int
-	err := db.QueryRow("SELECT COUNT(*) FROM history_visits").Scan(&count)
-	if err != nil {
-		return 0, fmt.Errorf("総訪問数の取得に失敗: %w", err)
-	}
-	return count, nil
-}
-
-// writeCSV はCSV/TSV形式で結果を出力
-func writeCSV(w io.Writer, result AnalysisResult, showHistory, showDomains, showHourly, showDaily bool, delimiter rune) error {
-	writer := csv.NewWriter(w)
-	writer.Comma = delimiter
-	defer writer.Flush()
-
-	// 履歴一覧
-	if showHistory && len(result.RecentVisits) > 0 {
-		if err := writer.Write([]string{"visit_time", "title", "domain", "url"}); err != nil {
-			return err
-		}
-		for _, v := range result.RecentVisits {
-			record := []string{
-				v.VisitTime.Format(TimeFormatFull),
-				v.Title,
-				v.Domain,
-				v.URL,
-			}
-			if err := writer.Write(record); err != nil {
-				return err
-			}
-		}
-	}
-
-	// ドメイン統計
-	if showDomains && len(result.DomainStats) > 0 {
-		if showHistory && len(result.RecentVisits) > 0 {
-			if err := writer.Write([]string{}); err != nil {
-				return err
-			}
-		}
-		if err := writer.Write([]string{"domain", "visit_count"}); err != nil {
-			return err
-		}
-		for _, s := range result.DomainStats {
-			record := []string{s.Domain, fmt.Sprintf("%d", s.VisitCount)}
-			if err := writer.Write(record); err != nil {
-				return err
-			}
-		}
-	}
-
-	// 時間帯統計
-	if showHourly && len(result.HourlyStats) > 0 {
-		if (showHistory && len(result.RecentVisits) > 0) || (showDomains && len(result.DomainStats) > 0) {
-			if err := writer.Write([]string{}); err != nil {
-				return err
-			}
-		}
-		if err := writer.Write([]string{"hour", "visit_count"}); err != nil {
-			return err
-		}
-		for _, s := range result.HourlyStats {
-			record := []string{fmt.Sprintf("%02d:00", s.Hour), fmt.Sprintf("%d", s.VisitCount)}
-			if err := writer.Write(record); err != nil {
-				return err
-			}
-		}
-	}
-
-	// 日別統計
-	if showDaily && len(result.DailyStats) > 0 {
-		if (showHistory && len(result.RecentVisits) > 0) || (showDomains && len(result.DomainStats) > 0) || (showHourly && len(result.HourlyStats) > 0) {
-			if err := writer.Write([]string{}); err != nil {
-				return err
-			}
-		}
-		if err := writer.Write([]string{"date", "visit_count"}); err != nil {
-			return err
-		}
-		for _, s := range result.DailyStats {
-			record := []string{s.Date, fmt.Sprintf("%d", s.VisitCount)}
-			if err := writer.Write(record); err != nil {
-				return err
-			}
-		}
-	}
-
-	// ページ別ランキング（-top-pages のときだけ結果に入る）
-	if len(result.TopPages) > 0 {
-		if (showHistory && len(result.RecentVisits) > 0) || (showDomains && len(result.DomainStats) > 0) || (showHourly && len(result.HourlyStats) > 0) || (showDaily && len(result.DailyStats) > 0) {
-			if err := writer.Write([]string{}); err != nil {
-				return err
-			}
-		}
-		if err := writer.Write([]string{"title", "url", "domain", "visit_count", "last_visit"}); err != nil {
-			return err
-		}
-		for _, p := range result.TopPages {
-			record := []string{p.Title, p.URL, p.Domain, fmt.Sprintf("%d", p.VisitCount), p.LastVisit.Format(TimeFormatFull)}
-			if err := writer.Write(record); err != nil {
-				return err
-			}
-		}
-	}
-
-	return nil
-}
-
-// printTextOutput はテキスト形式で結果を出力
-func printTextOutput(result AnalysisResult, showHistory, showDomains, showHourly, showDaily bool) {
-	fmt.Printf("\n📊 %s 履歴分析結果\n", result.browserName)
-	fmt.Printf("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
-	fmt.Printf("総訪問数: %d\n\n", result.TotalVisits)
-
-	if showHistory && len(result.RecentVisits) > 0 {
-		fmt.Printf("📝 最近の訪問履歴\n")
-		fmt.Printf("─────────────────────────────────────────\n")
-		for _, v := range result.RecentVisits {
-			title := v.Title
-			if title == "" {
-				title = "(タイトルなし)"
-			}
-			title = truncateText(title, TitleTruncateLength)
-			fmt.Printf("  %s  %s\n", v.VisitTime.Format(TimeFormatDateTime), title)
-			if v.Domain != "" {
-				fmt.Printf("              📍 %s\n", v.Domain)
-			}
-		}
-		fmt.Println()
-	}
-
-	if showDomains && len(result.DomainStats) > 0 {
-		fmt.Printf("🌐 ドメイン別訪問数 (Top %d)\n", len(result.DomainStats))
-		fmt.Printf("─────────────────────────────────────────\n")
-		maxCount := result.DomainStats[0].VisitCount
-		for _, s := range result.DomainStats {
-			barLen := int(float64(s.VisitCount) / float64(maxCount) * BarChartWidth)
-			bar := strings.Repeat("█", barLen)
-			fmt.Printf("  %-20s %s %d\n", s.Domain, bar, s.VisitCount)
-		}
-		fmt.Println()
-	}
-
-	if showHourly && len(result.HourlyStats) > 0 {
-		fmt.Printf("⏰ 時間帯別訪問数\n")
-		fmt.Printf("─────────────────────────────────────────\n")
-		maxCount := 0
-		for _, s := range result.HourlyStats {
-			if s.VisitCount > maxCount {
-				maxCount = s.VisitCount
-			}
-		}
-		for _, s := range result.HourlyStats {
-			barLen := 0
-			if maxCount > 0 {
-				barLen = int(float64(s.VisitCount) / float64(maxCount) * BarChartWidth)
-			}
-			bar := strings.Repeat("█", barLen)
-			fmt.Printf("  %02d:00  %s %d\n", s.Hour, bar, s.VisitCount)
-		}
-		fmt.Println()
-	}
-
-	if showDaily && len(result.DailyStats) > 0 {
-		fmt.Printf("📅 日別訪問数 (過去%d日間)\n", len(result.DailyStats))
-		fmt.Printf("─────────────────────────────────────────\n")
-		maxCount := 0
-		for _, s := range result.DailyStats {
-			if s.VisitCount > maxCount {
-				maxCount = s.VisitCount
-			}
-		}
-		for _, s := range result.DailyStats {
-			barLen := 0
-			if maxCount > 0 {
-				barLen = int(float64(s.VisitCount) / float64(maxCount) * BarChartWidth)
-			}
-			bar := strings.Repeat("█", barLen)
-			fmt.Printf("  %s  %s %d\n", s.Date, bar, s.VisitCount)
-		}
-		fmt.Println()
-	}
-
-	if len(result.TopPages) > 0 {
-		fmt.Printf("⭐ よく見るページ (Top %d)\n", len(result.TopPages))
-		fmt.Printf("─────────────────────────────────────────\n")
-		for i, p := range result.TopPages {
-			title := p.Title
-			if title == "" {
-				title = "(タイトルなし)"
-			}
-			fmt.Printf("  %2d. %s\n", i+1, truncateText(title, TitleTruncateLength))
-			fmt.Printf("      %d回  最後に見た日時: %s\n", p.VisitCount, p.LastVisit.Format(TimeFormatDateTime))
-			fmt.Printf("      %s\n", p.URL)
-		}
-		fmt.Println()
-	}
 }
 
 // isFlagSet はフラグがコマンドラインで明示的に指定されたかを返す
@@ -946,51 +511,51 @@ func runInteractiveOrWebMode(source *historySource, config Config) error {
 
 // runCLIMode はCLIモードで分析を実行する
 func runCLIMode(source *historySource, config Config) error {
-	db := source.db
+	repo := source.repo
 	if config.Report != "" {
-		return runReport(db, config)
+		return runReport(repo, config)
 	}
 
 	result := AnalysisResult{browserName: source.name}
 	var err error
 
 	// 条件に合う総訪問数を取得
-	result.TotalVisits, err = getFilteredVisitCount(db, config.Filter)
+	result.TotalVisits, err = repo.VisitCount(config.Filter)
 	if err != nil {
 		return fmt.Errorf("総訪問数の取得に失敗: %w", err)
 	}
 
 	// 各種統計を取得
 	if config.ShowHistory {
-		result.RecentVisits, err = getRecentVisits(db, config.Limit, config.Filter)
+		result.RecentVisits, err = repo.RecentVisits(config.Limit, 0, config.Filter)
 		if err != nil {
 			return fmt.Errorf("履歴の取得に失敗: %w", err)
 		}
 	}
 
 	if config.ShowDomains {
-		result.DomainStats, err = getDomainStats(db, config.DomainLimit, config.Filter)
+		result.DomainStats, err = repo.DomainStats(config.DomainLimit, config.Filter)
 		if err != nil {
 			return fmt.Errorf("ドメイン統計の取得に失敗: %w", err)
 		}
 	}
 
 	if config.ShowHourly {
-		result.HourlyStats, err = getHourlyStats(db, config.Filter)
+		result.HourlyStats, err = repo.HourlyStats(config.Filter)
 		if err != nil {
 			return fmt.Errorf("時間帯統計の取得に失敗: %w", err)
 		}
 	}
 
 	if config.ShowDaily {
-		result.DailyStats, err = getDailyStats(db, config.Days, config.Filter)
+		result.DailyStats, err = repo.DailyStats(config.Days, config.Filter)
 		if err != nil {
 			return fmt.Errorf("日別統計の取得に失敗: %w", err)
 		}
 	}
 
 	if config.ShowTopPages {
-		result.TopPages, err = getTopPages(db, config.Limit, config.Filter)
+		result.TopPages, err = getTopPages(repo, config.Limit, config.Filter)
 		if err != nil {
 			return fmt.Errorf("ページ別統計の取得に失敗: %w", err)
 		}
@@ -1000,39 +565,25 @@ func runCLIMode(source *historySource, config Config) error {
 	return outputResult(result, config)
 }
 
-// outputResult は結果を指定された形式で出力する
+// outputResult は結果を指定された形式で、標準出力かファイルに出力する
 func outputResult(result AnalysisResult, config Config) error {
-	// 出力先を決定
-	var output io.Writer = os.Stdout
-	if config.OutputFile != "" {
-		f, err := os.Create(config.OutputFile)
-		if err != nil {
-			return fmt.Errorf("ファイル作成エラー: %w", err)
-		}
-		defer func() { _ = f.Close() }()
-		output = f
+	formatter := newFormatter(config)
+	if config.OutputFile == "" {
+		return formatter.Format(os.Stdout, result)
 	}
 
-	// 出力形式に応じて出力
-	switch {
-	case config.JSONOutput:
-		encoder := json.NewEncoder(output)
-		encoder.SetIndent("", "  ")
-		if err := encoder.Encode(result); err != nil {
-			return fmt.Errorf("JSON出力エラー: %w", err)
-		}
-	case config.CSVOutput:
-		if err := writeCSV(output, result, config.ShowHistory, config.ShowDomains, config.ShowHourly, config.ShowDaily, ','); err != nil {
-			return fmt.Errorf("CSV出力エラー: %w", err)
-		}
-	case config.TSVOutput:
-		if err := writeCSV(output, result, config.ShowHistory, config.ShowDomains, config.ShowHourly, config.ShowDaily, '\t'); err != nil {
-			return fmt.Errorf("TSV出力エラー: %w", err)
-		}
-	default:
-		printTextOutput(result, config.ShowHistory, config.ShowDomains, config.ShowHourly, config.ShowDaily)
+	f, err := os.Create(config.OutputFile)
+	if err != nil {
+		return fmt.Errorf("ファイル作成エラー: %w", err)
 	}
-
+	if err := formatter.Format(f, result); err != nil {
+		_ = f.Close()
+		return err
+	}
+	// 書き込みの失敗は、閉じるときに初めて分かることがある
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("ファイルの保存に失敗: %w", err)
+	}
 	return nil
 }
 
