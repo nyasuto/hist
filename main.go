@@ -88,6 +88,7 @@ type AnalysisResult struct {
 	DomainStats  []DomainStats  `json:"domain_stats,omitempty"`
 	HourlyStats  []HourlyStats  `json:"hourly_stats,omitempty"`
 	DailyStats   []DailyStats   `json:"daily_stats,omitempty"`
+	TopPages     []PageStats    `json:"top_pages,omitempty"`
 
 	// browserName はテキスト出力の見出しに使うブラウザ名
 	browserName string
@@ -101,10 +102,14 @@ type Config struct {
 	Days        int
 
 	// 表示オプション
-	ShowHistory bool
-	ShowDomains bool
-	ShowHourly  bool
-	ShowDaily   bool
+	ShowHistory  bool
+	ShowDomains  bool
+	ShowHourly   bool
+	ShowDaily    bool
+	ShowTopPages bool
+
+	// ふりかえりレポートの種類（week、month）。空なら出力しない
+	Report string
 
 	// フィルタ
 	Filter SearchFilter
@@ -776,6 +781,24 @@ func writeCSV(w io.Writer, result AnalysisResult, showHistory, showDomains, show
 		}
 	}
 
+	// ページ別ランキング（-top-pages のときだけ結果に入る）
+	if len(result.TopPages) > 0 {
+		if (showHistory && len(result.RecentVisits) > 0) || (showDomains && len(result.DomainStats) > 0) || (showHourly && len(result.HourlyStats) > 0) || (showDaily && len(result.DailyStats) > 0) {
+			if err := writer.Write([]string{}); err != nil {
+				return err
+			}
+		}
+		if err := writer.Write([]string{"title", "url", "domain", "visit_count", "last_visit"}); err != nil {
+			return err
+		}
+		for _, p := range result.TopPages {
+			record := []string{p.Title, p.URL, p.Domain, fmt.Sprintf("%d", p.VisitCount), p.LastVisit.Format(TimeFormatFull)}
+			if err := writer.Write(record); err != nil {
+				return err
+			}
+		}
+	}
+
 	return nil
 }
 
@@ -853,13 +876,39 @@ func printTextOutput(result AnalysisResult, showHistory, showDomains, showHourly
 		}
 		fmt.Println()
 	}
+
+	if len(result.TopPages) > 0 {
+		fmt.Printf("⭐ よく見るページ (Top %d)\n", len(result.TopPages))
+		fmt.Printf("─────────────────────────────────────────\n")
+		for i, p := range result.TopPages {
+			title := p.Title
+			if title == "" {
+				title = "(タイトルなし)"
+			}
+			fmt.Printf("  %2d. %s\n", i+1, truncateText(title, TitleTruncateLength))
+			fmt.Printf("      %d回  最後に見た日時: %s\n", p.VisitCount, p.LastVisit.Format(TimeFormatDateTime))
+			fmt.Printf("      %s\n", p.URL)
+		}
+		fmt.Println()
+	}
+}
+
+// isFlagSet はフラグがコマンドラインで明示的に指定されたかを返す
+func isFlagSet(name string) bool {
+	found := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			found = true
+		}
+	})
+	return found
 }
 
 // parseFlags はコマンドラインフラグを解析してConfigを返す
 func parseFlags() Config {
 	// コマンドラインフラグの定義
 	jsonOutput := flag.Bool("json", false, "JSON形式で出力")
-	limit := flag.Int("limit", DefaultHistoryLimit, "表示する履歴の件数")
+	limit := flag.Int("limit", DefaultHistoryLimit, "表示する履歴とよく見るページの件数")
 	domainLimit := flag.Int("domains", DefaultDomainLimit, "表示するドメイン統計の件数")
 	days := flag.Int("days", DefaultDailyDays, "日別統計の対象日数")
 
@@ -867,6 +916,8 @@ func parseFlags() Config {
 	showDomains := flag.Bool("domain-stats", false, "ドメイン別統計を表示")
 	showHourly := flag.Bool("hourly", false, "時間帯別統計を表示")
 	showDaily := flag.Bool("daily", false, "日別統計を表示")
+	showTopPages := flag.Bool("top-pages", false, "よく見るページのランキングを表示")
+	report := flag.String("report", "", "ふりかえりレポートをMarkdownで出力（week または month）")
 	showAll := flag.Bool("all", false, "全ての分析結果を表示")
 
 	// 検索・フィルタオプション
@@ -874,6 +925,9 @@ func parseFlags() Config {
 	domain := flag.String("domain", "", "ドメインでフィルタ")
 	fromDate := flag.String("from", "", "開始日（YYYY-MM-DD）")
 	toDate := flag.String("to", "", "終了日（YYYY-MM-DD）")
+	today := flag.Bool("today", false, "今日の履歴に絞る")
+	yesterday := flag.Bool("yesterday", false, "昨日の履歴に絞る")
+	since := flag.String("since", "", "現在からさかのぼる期間（例: 12h、7d、2w）")
 
 	// エクスポートオプション
 	csvOutput := flag.Bool("csv", false, "CSV形式で出力")
@@ -940,19 +994,35 @@ func parseFlags() Config {
 	filter.Keyword = *search
 	filter.Domain = *domain
 
-	if *fromDate != "" {
-		t, err := parseDate(*fromDate)
-		if err != nil {
-			exitWithError("エラー: 開始日の形式が不正です（YYYY-MM-DD）: %v\n", err)
-		}
-		filter.From = t
+	now := time.Now()
+	from, to, err := periodOptions{
+		From:      *fromDate,
+		To:        *toDate,
+		Today:     *today,
+		Yesterday: *yesterday,
+		Since:     *since,
+	}.resolve(now)
+	if err != nil {
+		exitWithError("エラー: %v\n", err)
 	}
-	if *toDate != "" {
-		t, err := parseDate(*toDate)
-		if err != nil {
-			exitWithError("エラー: 終了日の形式が不正です（YYYY-MM-DD）: %v\n", err)
+	filter.From = from
+	filter.To = to
+
+	if *report != "" {
+		if _, ok := reportKinds[*report]; !ok {
+			exitWithError("エラー: -report には week または month を指定してください: %q\n", *report)
 		}
-		filter.To = t
+		if !from.IsZero() {
+			exitWithError("エラー: -report の期間は、最終日を -to で指定してください\n")
+		}
+		if *jsonOutput || *csvOutput || *tsvOutput {
+			exitWithError("エラー: -report はMarkdownだけに対応しています\n")
+		}
+	}
+
+	// 期間の指定があり -days の指定がなければ、日別統計もその期間全体を対象にする
+	if !from.IsZero() && !isFlagSet("days") {
+		*days = daysCovering(from, now)
 	}
 
 	// イグノアリストを読み込み
@@ -969,6 +1039,7 @@ func parseFlags() Config {
 	domains := *showDomains
 	hourly := *showHourly
 	daily := *showDaily
+	topPages := *showTopPages
 
 	// -all が指定された場合は全て表示
 	if *showAll {
@@ -976,35 +1047,38 @@ func parseFlags() Config {
 		domains = true
 		hourly = true
 		daily = true
+		topPages = true
 	}
 
 	// 何も指定されていない場合はデフォルトで履歴を表示
-	if !history && !domains && !hourly && !daily {
+	if !history && !domains && !hourly && !daily && !topPages {
 		history = true
 	}
 
 	config := Config{
-		Limit:       *limit,
-		DomainLimit: *domainLimit,
-		Days:        *days,
-		ShowHistory: history,
-		ShowDomains: domains,
-		ShowHourly:  hourly,
-		ShowDaily:   daily,
-		Filter:      filter,
-		JSONOutput:  *jsonOutput,
-		CSVOutput:   *csvOutput,
-		TSVOutput:   *tsvOutput,
-		OutputFile:  *outputFile,
-		Interactive: *interactive,
-		Serve:       *serve,
-		Host:        *host,
-		Port:        *port,
-		Browser:     *browser,
-		Profile:     *profile,
-		ImportOnly:  *importOnly,
-		Delete:      *deleteVisits,
-		AssumeYes:   *assumeYes,
+		Limit:        *limit,
+		DomainLimit:  *domainLimit,
+		Days:         *days,
+		ShowHistory:  history,
+		ShowDomains:  domains,
+		ShowHourly:   hourly,
+		ShowDaily:    daily,
+		ShowTopPages: topPages,
+		Report:       *report,
+		Filter:       filter,
+		JSONOutput:   *jsonOutput,
+		CSVOutput:    *csvOutput,
+		TSVOutput:    *tsvOutput,
+		OutputFile:   *outputFile,
+		Interactive:  *interactive,
+		Serve:        *serve,
+		Host:         *host,
+		Port:         *port,
+		Browser:      *browser,
+		Profile:      *profile,
+		ImportOnly:   *importOnly,
+		Delete:       *deleteVisits,
+		AssumeYes:    *assumeYes,
 	}
 	if err := config.normalizeBrowser(); err != nil {
 		exitWithError("エラー: %v\n", err)
@@ -1039,6 +1113,10 @@ func runInteractiveOrWebMode(source *historySource, config Config) error {
 // runCLIMode はCLIモードで分析を実行する
 func runCLIMode(source *historySource, config Config) error {
 	db := source.db
+	if config.Report != "" {
+		return runReport(db, config)
+	}
+
 	result := AnalysisResult{browserName: source.name}
 	var err error
 
@@ -1074,6 +1152,13 @@ func runCLIMode(source *historySource, config Config) error {
 		result.DailyStats, err = getDailyStats(db, config.Days, config.Filter)
 		if err != nil {
 			return fmt.Errorf("日別統計の取得に失敗: %w", err)
+		}
+	}
+
+	if config.ShowTopPages {
+		result.TopPages, err = getTopPages(db, config.Limit, config.Filter)
+		if err != nil {
+			return fmt.Errorf("ページ別統計の取得に失敗: %w", err)
 		}
 	}
 

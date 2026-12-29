@@ -43,7 +43,7 @@ func (c *Config) normalizeBrowser() error {
 		return errors.New("-import と -delete は同時に指定できません")
 	}
 	if c.Delete && c.Filter.Keyword == "" && c.Filter.Domain == "" && c.Filter.From.IsZero() && c.Filter.To.IsZero() {
-		return errors.New("-delete には、-domain、-search、-from、-to のどれかで消す範囲を指定してください")
+		return errors.New("-delete には、-domain、-search、-from、-since などで消す範囲を指定してください")
 	}
 	return nil
 }
