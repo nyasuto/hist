@@ -305,3 +305,30 @@ func TestWindowSizeMsg(t *testing.T) {
 		t.Error("WindowSizeMsgでloadVisitsが呼ばれていない")
 	}
 }
+
+func TestInteractiveModelSearchInputJapanese(t *testing.T) {
+	steps := []struct {
+		name string
+		msg  tea.KeyMsg
+		want string
+	}{
+		{"日本語の確定入力", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("天気")}, "天気"},
+		{"空白", tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}}, "天気 "},
+		{"改行を含む貼り付け", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("東京\n"), Paste: true}, "天気 東京"},
+		{"Backspaceは1文字ずつ消す", tea.KeyMsg{Type: tea.KeyBackspace}, "天気 東"},
+		{"キー名と同じ文字列", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("esc")}, "天気 東esc"},
+		{"矢印キーは無視", tea.KeyMsg{Type: tea.KeyLeft}, "天気 東esc"},
+	}
+
+	m := interactiveModel{searchMode: true}
+	for _, s := range steps {
+		newModel, _ := m.Update(s.msg)
+		m = newModel.(interactiveModel)
+		if m.searchInput != s.want {
+			t.Fatalf("%s: searchInput = %q, want %q", s.name, m.searchInput, s.want)
+		}
+		if !m.searchMode {
+			t.Fatalf("%s: 検索モードを抜けてしまった", s.name)
+		}
+	}
+}

@@ -74,9 +74,9 @@ func (qb *QueryBuilder) WithDateRange(from, to time.Time) *QueryBuilder {
 		qb.args = append(qb.args, convertToTimestamp(from))
 	}
 	if !to.IsZero() {
-		// 終了日は当日の23:59:59まで含める
-		qb.where.WriteString(` AND hv.visit_time <= ?`)
-		qb.args = append(qb.args, convertToTimestamp(to.Add(24*time.Hour-time.Second)))
+		// 終了日は当日いっぱい（翌日0時の直前まで）含める
+		qb.where.WriteString(` AND hv.visit_time < ?`)
+		qb.args = append(qb.args, convertToTimestamp(to.AddDate(0, 0, 1)))
 	}
 	return qb
 }

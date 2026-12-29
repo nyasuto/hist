@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"html/template"
 	"log"
+	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -27,10 +29,7 @@ var templateFuncs = template.FuncMap{
 		return t.Format(TimeFormatDate)
 	},
 	"truncate": func(s string, length int) string {
-		if len(s) <= length {
-			return s
-		}
-		return s[:length-3] + "..."
+		return truncateText(s, length)
 	},
 	"percentage": func(count, max int) float64 {
 		if max == 0 {
@@ -57,12 +56,13 @@ var templateFuncs = template.FuncMap{
 type WebServer struct {
 	db            *sql.DB
 	templates     *template.Template
+	host          string
 	port          int
 	ignoreDomains []string
 }
 
 // NewWebServer は新しいWebServerを作成
-func NewWebServer(db *sql.DB, port int) (*WebServer, error) {
+func NewWebServer(db *sql.DB, host string, port int) (*WebServer, error) {
 	tmpl, err := template.New("").Funcs(templateFuncs).ParseFS(templatesFS, "web/templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("テンプレートの解析に失敗: %w", err)
@@ -77,13 +77,39 @@ func NewWebServer(db *sql.DB, port int) (*WebServer, error) {
 	return &WebServer{
 		db:            db,
 		templates:     tmpl,
+		host:          host,
 		port:          port,
 		ignoreDomains: ignoreDomains,
 	}, nil
 }
 
-// Start はWebサーバーを起動
-func (s *WebServer) Start() error {
+// isLoopbackHost はこの端末自身を指すホスト名・IPアドレスかを判定する
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// requireLoopbackHost はHostヘッダーがこの端末以外を指すリクエストを拒否する
+// 外部サイトがDNSを書き換えてブラウザ経由で履歴を読み取る攻撃（DNSリバインディング）を防ぐ
+func requireLoopbackHost(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		if !isLoopbackHost(strings.Trim(host, "[]")) {
+			http.Error(w, "許可されていないホストです", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// handler はルーティングを設定したハンドラーを返す
+func (s *WebServer) handler() http.Handler {
 	mux := http.NewServeMux()
 
 	// ページハンドラー
@@ -102,9 +128,22 @@ func (s *WebServer) Start() error {
 	// 静的ファイル
 	mux.Handle("/static/", http.FileServer(http.FS(staticFS)))
 
-	addr := fmt.Sprintf(":%d", s.port)
-	log.Printf("Web server starting at http://localhost%s", addr)
-	return http.ListenAndServe(addr, mux)
+	if isLoopbackHost(s.host) {
+		return requireLoopbackHost(mux)
+	}
+	return mux
+}
+
+// Start はWebサーバーを起動
+func (s *WebServer) Start() error {
+	addr := net.JoinHostPort(s.host, strconv.Itoa(s.port))
+	if isLoopbackHost(s.host) {
+		log.Printf("Web server starting at http://localhost:%d", s.port)
+	} else {
+		log.Printf("Web server starting at %s", addr)
+		log.Printf("警告: 同じネットワークのほかの端末からも、認証なしで閲覧履歴を見られます")
+	}
+	return http.ListenAndServe(addr, s.handler())
 }
 
 // DashboardData はダッシュボード用のデータ
@@ -234,12 +273,12 @@ func (s *WebServer) handleHistory(w http.ResponseWriter, r *http.Request) {
 	filter.Domain = domainQuery
 
 	if fromQuery != "" {
-		if t, err := time.Parse(TimeFormatDate, fromQuery); err == nil {
+		if t, err := parseDate(fromQuery); err == nil {
 			filter.From = t
 		}
 	}
 	if toQuery != "" {
-		if t, err := time.Parse(TimeFormatDate, toQuery); err == nil {
+		if t, err := parseDate(toQuery); err == nil {
 			filter.To = t
 		}
 	}

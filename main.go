@@ -112,6 +112,7 @@ type Config struct {
 	// モード
 	Interactive bool
 	Serve       bool
+	Host        string
 	Port        int
 }
 
@@ -121,9 +122,14 @@ func exitWithError(format string, args ...interface{}) {
 	os.Exit(1)
 }
 
-// visit_time を通常の時刻に変換
+// visit_time を通常の時刻（端末のタイムゾーン）に変換
 func convertCoreDataTimestamp(timestamp float64) time.Time {
-	return coreDataEpoch.Add(time.Duration(timestamp * float64(time.Second)))
+	return coreDataEpoch.Add(time.Duration(timestamp * float64(time.Second))).Local()
+}
+
+// parseDate は YYYY-MM-DD を端末のタイムゾーンの0時として解釈する
+func parseDate(s string) (time.Time, error) {
+	return time.ParseInLocation(TimeFormatDate, s, time.Local)
 }
 
 // getDBPath はSafari履歴DBのパスを取得
@@ -741,9 +747,7 @@ func printTextOutput(result AnalysisResult, showHistory, showDomains, showHourly
 			if title == "" {
 				title = "(タイトルなし)"
 			}
-			if len(title) > TitleTruncateLength {
-				title = title[:TitleTruncateLength-3] + "..."
-			}
+			title = truncateText(title, TitleTruncateLength)
 			fmt.Printf("  %s  %s\n", v.VisitTime.Format(TimeFormatDateTime), title)
 			if v.Domain != "" {
 				fmt.Printf("              📍 %s\n", v.Domain)
@@ -836,6 +840,7 @@ func parseFlags() Config {
 
 	// Webサーバーモード
 	serve := flag.Bool("serve", false, "Webサーバーモードで起動")
+	host := flag.String("host", DefaultWebHost, "Webサーバーの待ち受けアドレス")
 	port := flag.Int("port", DefaultWebPort, "Webサーバーのポート番号")
 
 	// イグノアリスト管理
@@ -874,14 +879,14 @@ func parseFlags() Config {
 	filter.Domain = *domain
 
 	if *fromDate != "" {
-		t, err := time.Parse(TimeFormatDate, *fromDate)
+		t, err := parseDate(*fromDate)
 		if err != nil {
 			exitWithError("エラー: 開始日の形式が不正です（YYYY-MM-DD）: %v\n", err)
 		}
 		filter.From = t
 	}
 	if *toDate != "" {
-		t, err := time.Parse(TimeFormatDate, *toDate)
+		t, err := parseDate(*toDate)
 		if err != nil {
 			exitWithError("エラー: 終了日の形式が不正です（YYYY-MM-DD）: %v\n", err)
 		}
@@ -931,6 +936,7 @@ func parseFlags() Config {
 		OutputFile:  *outputFile,
 		Interactive: *interactive,
 		Serve:       *serve,
+		Host:        *host,
 		Port:        *port,
 	}
 }
@@ -950,7 +956,7 @@ func runInteractiveOrWebMode(db *sql.DB, config Config) error {
 		return runInteractiveMode(db)
 	}
 	if config.Serve {
-		server, err := NewWebServer(db, config.Port)
+		server, err := NewWebServer(db, config.Host, config.Port)
 		if err != nil {
 			return err
 		}

@@ -52,11 +52,13 @@ URL ごとの集約情報を保持するテーブル。
 
 ### 変換例（Go）
 
+基準日はUTCなので、表示や集計の前に端末のタイムゾーンへ変換する。
+
 ```go
 var coreDataEpoch = time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func convertCoreDataTimestamp(timestamp float64) time.Time {
-    return coreDataEpoch.Add(time.Duration(timestamp * float64(time.Second)))
+    return coreDataEpoch.Add(time.Duration(timestamp * float64(time.Second))).Local()
 }
 ```
 
