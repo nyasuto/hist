@@ -809,6 +809,17 @@ func printTextOutput(result AnalysisResult, showHistory, showDomains, showHourly
 	}
 }
 
+// isFlagSet はフラグがコマンドラインで明示的に指定されたかを返す
+func isFlagSet(name string) bool {
+	found := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			found = true
+		}
+	})
+	return found
+}
+
 // parseFlags はコマンドラインフラグを解析してConfigを返す
 func parseFlags() Config {
 	// コマンドラインフラグの定義
@@ -828,6 +839,9 @@ func parseFlags() Config {
 	domain := flag.String("domain", "", "ドメインでフィルタ")
 	fromDate := flag.String("from", "", "開始日（YYYY-MM-DD）")
 	toDate := flag.String("to", "", "終了日（YYYY-MM-DD）")
+	today := flag.Bool("today", false, "今日の履歴に絞る")
+	yesterday := flag.Bool("yesterday", false, "昨日の履歴に絞る")
+	since := flag.String("since", "", "現在からさかのぼる期間（例: 12h、7d、2w）")
 
 	// エクスポートオプション
 	csvOutput := flag.Bool("csv", false, "CSV形式で出力")
@@ -878,19 +892,23 @@ func parseFlags() Config {
 	filter.Keyword = *search
 	filter.Domain = *domain
 
-	if *fromDate != "" {
-		t, err := parseDate(*fromDate)
-		if err != nil {
-			exitWithError("エラー: 開始日の形式が不正です（YYYY-MM-DD）: %v\n", err)
-		}
-		filter.From = t
+	now := time.Now()
+	from, to, err := periodOptions{
+		From:      *fromDate,
+		To:        *toDate,
+		Today:     *today,
+		Yesterday: *yesterday,
+		Since:     *since,
+	}.resolve(now)
+	if err != nil {
+		exitWithError("エラー: %v\n", err)
 	}
-	if *toDate != "" {
-		t, err := parseDate(*toDate)
-		if err != nil {
-			exitWithError("エラー: 終了日の形式が不正です（YYYY-MM-DD）: %v\n", err)
-		}
-		filter.To = t
+	filter.From = from
+	filter.To = to
+
+	// 期間の指定があり -days の指定がなければ、日別統計もその期間全体を対象にする
+	if !from.IsZero() && !isFlagSet("days") {
+		*days = daysCovering(from, now)
 	}
 
 	// イグノアリストを読み込み
