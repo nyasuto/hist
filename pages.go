@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"sort"
 	"strings"
 	"time"
@@ -83,24 +82,15 @@ func stripTrackingParams(rawURL string) string {
 
 // getVisitsForStats は条件に合う訪問をすべて、新しい順に取得する
 // Domainには、domain_expansionではなくURLのホスト名を入れる
-func getVisitsForStats(db *sql.DB, filter SearchFilter) ([]HistoryVisit, error) {
-	query, args := NewQueryBuilder(historyBaseQuery).
-		WithFilter(filter).
-		OrderByDesc("hv.visit_time").
-		Build()
-	visits, err := executeHistoryQuery(db, query, args)
+func getVisitsForStats(repo HistoryRepository, filter SearchFilter) ([]HistoryVisit, error) {
+	visits, err := repo.RecentVisits(-1, 0, filter)
 	if err != nil {
 		return nil, err
 	}
-
-	kept := visits[:0]
-	for _, v := range visits {
-		v.Domain = extractDomain(v.URL)
-		if !shouldIgnoreDomain(v.Domain, filter.IgnoreDomains) {
-			kept = append(kept, v)
-		}
+	for i := range visits {
+		visits[i].Domain = extractDomain(visits[i].URL)
 	}
-	return kept, nil
+	return visits, nil
 }
 
 // rankPages は新しい順に並んだ訪問を、ページごとに集計して訪問数の多い順に返す
@@ -133,8 +123,8 @@ func rankPages(visits []HistoryVisit, limit int) []PageStats {
 }
 
 // getTopPages はよく見るページのランキングを取得
-func getTopPages(db *sql.DB, limit int, filter SearchFilter) ([]PageStats, error) {
-	visits, err := getVisitsForStats(db, filter)
+func getTopPages(repo HistoryRepository, limit int, filter SearchFilter) ([]PageStats, error) {
+	visits, err := getVisitsForStats(repo, filter)
 	if err != nil {
 		return nil, err
 	}

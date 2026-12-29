@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -107,7 +106,7 @@ func runArchiveCommand(config Config, in io.Reader, out io.Writer) error {
 
 // historySource は表示する履歴の取得元を表す
 type historySource struct {
-	db *sql.DB
+	repo HistoryRepository
 	// name は画面や出力に表示するブラウザ名
 	name string
 	// importLatest は最新の履歴を取り込む。直接読むブラウザではnil
@@ -126,7 +125,7 @@ func openHistorySource(config Config) (*historySource, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &historySource{db: db, name: "Safari"}, nil
+	return &historySource{repo: newSQLiteRepository(db), name: "Safari"}, nil
 }
 
 // openChromeSource はChromeの履歴を取り込み、取り込み先のDBを開く
@@ -147,7 +146,7 @@ func openChromeSource(profile string) (*historySource, error) {
 		fmt.Fprintf(os.Stderr, "警告: 新しい履歴を取り込めなかったため、保存済みの履歴を表示します: %v\n", err)
 	}
 
-	source.db = openArchiveView(archivePath, BrowserChrome, profile, visibleVisits)
+	source.repo = newSQLiteRepository(openArchiveView(archivePath, BrowserChrome, profile, visibleVisits))
 	return source, nil
 }
 
@@ -168,5 +167,5 @@ func (s *historySource) refresh(minInterval time.Duration) error {
 
 // Close は履歴の取得元を閉じる
 func (s *historySource) Close() error {
-	return s.db.Close()
+	return s.repo.Close()
 }

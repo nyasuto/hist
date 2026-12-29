@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"fmt"
 	"strings"
 	"unicode"
@@ -36,7 +35,6 @@ var (
 
 // interactiveModel はインタラクティブモードのモデル
 type interactiveModel struct {
-	db           *sql.DB
 	source       *historySource
 	visits       []HistoryVisit
 	cursor       int
@@ -56,10 +54,9 @@ type interactiveModel struct {
 }
 
 // newInteractiveModel は新しいインタラクティブモデルを作成
-func newInteractiveModel(db *sql.DB) interactiveModel {
+func newInteractiveModel(source *historySource) interactiveModel {
 	return interactiveModel{
-		db:       db,
-		source:   &historySource{db: db, name: "Safari"},
+		source:   source,
 		pageSize: DefaultPageSize,
 		filter:   SearchFilter{},
 	}
@@ -72,13 +69,13 @@ func (m interactiveModel) loadVisits() tea.Cmd {
 
 // loadVisitsFrom は指定した位置から履歴を読み込む
 func (m interactiveModel) loadVisitsFrom(start int) tea.Cmd {
-	db, filter, id := m.db, m.filter, m.loadID
+	repo, filter, id := m.source.repo, m.filter, m.loadID
 	return func() tea.Msg {
-		visits, err := getRecentVisitsWithOffset(db, InteractiveLoadSize, start, filter)
+		visits, err := repo.RecentVisits(InteractiveLoadSize, start, filter)
 		if err != nil {
 			return errMsg{err}
 		}
-		total, err := getFilteredVisitCount(db, filter)
+		total, err := repo.VisitCount(filter)
 		if err != nil {
 			return errMsg{err}
 		}
@@ -382,8 +379,7 @@ func (m interactiveModel) renderDetail() string {
 
 // runInteractiveMode はインタラクティブモードを実行
 func runInteractiveMode(source *historySource, filter SearchFilter) error {
-	m := newInteractiveModel(source.db)
-	m.source = source
+	m := newInteractiveModel(source)
 	m.filter = filter
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	_, err := p.Run()

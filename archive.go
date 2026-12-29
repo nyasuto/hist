@@ -186,9 +186,9 @@ func archiveHasVisits(path, browser, profile string) bool {
 	if _, err := os.Stat(path); err != nil {
 		return false
 	}
-	db := openArchiveView(path, browser, profile, visibleVisits)
-	defer func() { _ = db.Close() }()
-	count, err := getTotalVisits(db)
+	repo := newSQLiteRepository(openArchiveView(path, browser, profile, visibleVisits))
+	defer func() { _ = repo.Close() }()
+	count, err := repo.VisitCount(SearchFilter{})
 	return err == nil && count > 0
 }
 
@@ -310,9 +310,9 @@ func domainLabel(rawURL string) string {
 
 // countArchivedVisits は条件に合う取り込み済みの訪問数を返す（表示しない訪問も含む）
 func countArchivedVisits(path, browser, profile string, filter SearchFilter) (int, error) {
-	db := openArchiveView(path, browser, profile, allVisits)
-	defer func() { _ = db.Close() }()
-	return getFilteredVisitCount(db, filter)
+	repo := newSQLiteRepository(openArchiveView(path, browser, profile, allVisits))
+	defer func() { _ = repo.Close() }()
+	return repo.VisitCount(filter)
 }
 
 // deleteArchivedVisits は条件に合う訪問を保存先から消し、消した数を返す
