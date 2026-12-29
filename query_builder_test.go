@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -241,27 +242,49 @@ func TestQueryBuilderWithIgnoreDomains(t *testing.T) {
 	qb := NewQueryBuilder(baseQuery).WithIgnoreDomains([]string{"youtube.com", "google.com"})
 
 	query, args := qb.Build()
-	// COALESCE、サブドメイン除外、URL除外が含まれるか確認
-	expectedParts := []string{
-		"AND COALESCE(hi.domain_expansion, '') != ?",
-		"AND COALESCE(hi.domain_expansion, '') NOT LIKE ?",
-		"AND hi.url NOT LIKE ?",
+	if strings.Count(query, "instr(host, ?) > 0") != 2 {
+		t.Errorf("ドメインごとに条件が追加されていない: %q", query)
 	}
-	for _, part := range expectedParts {
-		if !containsString(query, part) {
-			t.Errorf("クエリに %q が含まれていない: %q", part, query)
+	if len(args) != 2 || args[0] != ".youtube.com." || args[1] != ".google.com." {
+		t.Errorf("期待値 [.youtube.com. .google.com.], 実際 %v", args)
+	}
+}
+
+// TestIgnoreDomainsMatchesGo はSQLでの除外が shouldIgnoreDomain と同じ結果になることのテスト
+func TestIgnoreDomainsMatchesGo(t *testing.T) {
+	db := setupTestDB(t)
+	defer func() { _ = db.Close() }()
+
+	urls := []string{
+		"https://example.com", "https://example.com/", "https://example.com/path", "https://example.com:8080/",
+		"https://example.com?q=1", "https://example.com#top", "https://www.example.com/", "https://example.com.evil.test/",
+		"https://notexample.com/", "https://example.community/", "https://other.test/?u=https://example.com/",
+		"https://other.test/www.example.com.html", "https://accounts.google.com/", "https://google.co.jp/", "about:blank",
+	}
+	for i, u := range urls {
+		if _, err := db.Exec(`INSERT INTO history_items (id, url) VALUES (?, ?)`, i+1, u); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO history_visits (history_item, visit_time) VALUES (?, 0)`, i+1); err != nil {
+			t.Fatal(err)
 		}
 	}
-	// 各ドメインに対して4つの引数（完全一致 + サブドメインLIKE + URL2パターン）
-	if len(args) != 8 {
-		t.Errorf("期待値 8個の引数, 実際 %d個: %v", len(args), args)
-	}
-	// youtube.com用の引数
-	if args[0] != "youtube.com" || args[1] != "%.youtube.com" {
-		t.Errorf("期待値 [youtube.com, %%.youtube.com], 実際 %v", args[:2])
-	}
-	if args[2] != "%://youtube.com.%" || args[3] != "%://%.youtube.com.%" {
-		t.Errorf("期待値 [%%://youtube.com.%%, %%://%%.youtube.com.%%], 実際 %v", args[2:4])
+
+	for _, ignored := range []string{"example.com", "example", "google", "com", "other.test"} {
+		filter := SearchFilter{IgnoreDomains: []string{ignored}}
+		visits, err := getRecentVisitsWithOffset(db, 100, 0, filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown := make(map[string]bool)
+		for _, v := range visits {
+			shown[v.URL] = true
+		}
+		for _, u := range urls {
+			if want := !shouldIgnoreDomain(extractDomain(u), filter.IgnoreDomains); shown[u] != want {
+				t.Errorf("ignore=%s url=%s: 表示 = %v, want %v", ignored, u, shown[u], want)
+			}
+		}
 	}
 }
 
@@ -287,15 +310,12 @@ func TestQueryBuilderWithFilterIncludesIgnoreDomains(t *testing.T) {
 	qb := NewQueryBuilder(baseQuery).WithFilter(filter)
 
 	query, args := qb.Build()
-	if !containsString(query, "AND COALESCE(hi.domain_expansion, '') != ?") {
+	if !strings.Contains(query, "instr(host, ?) > 0") {
 		t.Errorf("フィルタにイグノアドメインが適用されていない: %q", query)
 	}
-	if !containsString(query, "AND hi.url NOT LIKE ?") {
-		t.Errorf("フィルタにURL除外が適用されていない: %q", query)
-	}
-	// keyword: 2, ignoreDomains: 4 (完全一致 + サブドメイン + URL2パターン)
-	if len(args) != 6 {
-		t.Errorf("期待値 6個の引数, 実際 %d個", len(args))
+	// keyword: 2, ignoreDomains: 1
+	if len(args) != 3 {
+		t.Errorf("期待値 3個の引数, 実際 %d個", len(args))
 	}
 }
 

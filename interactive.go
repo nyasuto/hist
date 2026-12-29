@@ -41,7 +41,10 @@ type interactiveModel struct {
 	visits       []HistoryVisit
 	cursor       int
 	pageSize     int
+	offset       int // 画面の先頭に表示する履歴の位置
 	totalVisits  int
+	loading      bool // 続きを読み込み中か
+	loadID       int  // 最後に始めた読み込みの番号（古い結果を捨てるため）
 	filter       SearchFilter
 	searchMode   bool
 	searchInput  string
@@ -62,25 +65,32 @@ func newInteractiveModel(db *sql.DB) interactiveModel {
 	}
 }
 
-// loadVisits は履歴を読み込む
-func (m *interactiveModel) loadVisits() tea.Cmd {
+// loadVisits は今の条件で履歴を先頭から読み込む
+func (m interactiveModel) loadVisits() tea.Cmd {
+	return m.loadVisitsFrom(0)
+}
+
+// loadVisitsFrom は指定した位置から履歴を読み込む
+func (m interactiveModel) loadVisitsFrom(start int) tea.Cmd {
+	db, filter, id := m.db, m.filter, m.loadID
 	return func() tea.Msg {
-		visits, err := getRecentVisits(m.db, m.pageSize, m.filter)
+		visits, err := getRecentVisitsWithOffset(db, InteractiveLoadSize, start, filter)
 		if err != nil {
 			return errMsg{err}
 		}
-		total, err := getTotalVisits(m.db)
+		total, err := getFilteredVisitCount(db, filter)
 		if err != nil {
 			return errMsg{err}
 		}
-		return visitsLoadedMsg{visits: visits, total: total}
+		return visitsLoadedMsg{visits: visits, total: total, start: start, loadID: id}
 	}
 }
 
-// reloadVisits は最新の履歴を取り込んでから読み込む
-func (m *interactiveModel) reloadVisits() tea.Cmd {
-	source, load := m.source, m.loadVisits()
-	return func() tea.Msg {
+// reloadLatest は最新の履歴を取り込んでから読み込み直す
+func (m interactiveModel) reloadLatest() (tea.Model, tea.Cmd) {
+	source := m.source
+	model, load := m.reload()
+	return model, func() tea.Msg {
 		if err := source.refresh(0); err != nil {
 			return errMsg{err}
 		}
@@ -88,10 +98,44 @@ func (m *interactiveModel) reloadVisits() tea.Cmd {
 	}
 }
 
+// reload はカーソルを先頭に戻し、履歴を読み込み直す
+func (m interactiveModel) reload() (tea.Model, tea.Cmd) {
+	m.cursor = 0
+	m.offset = 0
+	m.loading = true
+	m.loadID++
+	return m, m.loadVisits()
+}
+
+// moveCursor はカーソルを動かし、表示範囲を合わせる。終わりに近づいたら続きを読み込む
+func (m interactiveModel) moveCursor(delta int) (tea.Model, tea.Cmd) {
+	m.cursor = max(0, min(m.cursor+delta, len(m.visits)-1))
+	m = m.scrollToCursor()
+
+	if !m.loading && len(m.visits) < m.totalVisits && m.cursor+m.pageSize >= len(m.visits) {
+		m.loading = true
+		return m, m.loadVisitsFrom(len(m.visits))
+	}
+	return m, nil
+}
+
+// scrollToCursor はカーソルが画面に入るように表示範囲を動かす
+func (m interactiveModel) scrollToCursor() interactiveModel {
+	if m.cursor < m.offset {
+		m.offset = m.cursor
+	}
+	if m.cursor >= m.offset+m.pageSize {
+		m.offset = m.cursor - m.pageSize + 1
+	}
+	return m
+}
+
 // メッセージ型
 type visitsLoadedMsg struct {
 	visits []HistoryVisit
 	total  int
+	start  int // 読み込みを始めた位置（0なら先頭から読み直し）
+	loadID int
 }
 
 type errMsg struct {
@@ -110,13 +154,21 @@ func (m interactiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.windowHeight = msg.Height
 		m.windowWidth = msg.Width
 		// ウィンドウサイズに応じてページサイズを調整
-		m.pageSize = max(MinPageSize, msg.Height-10)
-		return m, m.loadVisits()
+		m.pageSize = max(1, (msg.Height-InteractiveChromeLines)/InteractiveItemLines)
+		return m.moveCursor(0)
 
 	case visitsLoadedMsg:
-		m.visits = msg.visits
+		if msg.loadID != m.loadID {
+			return m, nil // 検索条件を変える前の結果
+		}
+		m.loading = false
 		m.totalVisits = msg.total
 		m.err = nil
+		if msg.start == 0 {
+			m.visits = msg.visits
+		} else {
+			m.visits = append(m.visits, msg.visits...)
+		}
 		return m, nil
 
 	case errMsg:
@@ -145,14 +197,16 @@ func (m interactiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 
 		case "up", "k":
-			if m.cursor > 0 {
-				m.cursor--
-			}
+			return m.moveCursor(-1)
 
 		case "down", "j":
-			if m.cursor < len(m.visits)-1 {
-				m.cursor++
-			}
+			return m.moveCursor(1)
+
+		case "pgup":
+			return m.moveCursor(-m.pageSize)
+
+		case "pgdown":
+			return m.moveCursor(m.pageSize)
 
 		case "enter":
 			if len(m.visits) > 0 && m.cursor < len(m.visits) {
@@ -168,13 +222,12 @@ func (m interactiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// 検索をクリア
 			if m.filter.Keyword != "" {
 				m.filter.Keyword = ""
-				m.cursor = 0
-				return m, m.loadVisits()
+				return m.reload()
 			}
 
 		case "r":
 			// リロード
-			return m, m.reloadVisits()
+			return m.reloadLatest()
 		}
 	}
 
@@ -188,8 +241,7 @@ func (m interactiveModel) handleSearchInput(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 	case tea.KeyEnter:
 		m.searchMode = false
 		m.filter.Keyword = m.searchInput
-		m.cursor = 0
-		return m, m.loadVisits()
+		return m.reload()
 
 	case tea.KeyEsc:
 		m.searchMode = false
@@ -250,7 +302,9 @@ func (m interactiveModel) View() string {
 	if len(m.visits) == 0 {
 		b.WriteString("履歴がありません\n")
 	} else {
-		for i, v := range m.visits {
+		end := min(m.offset+m.pageSize, len(m.visits))
+		for i := m.offset; i < end; i++ {
+			v := m.visits[i]
 			cursor := "  "
 			if m.cursor == i {
 				cursor = "> "
@@ -261,7 +315,7 @@ func (m interactiveModel) View() string {
 				title = "(タイトルなし)"
 			}
 			// タイトルを切り詰め
-			maxTitleLen := min(MaxTitleLength, m.windowWidth-20)
+			maxTitleLen := max(MinTitleLength, min(MaxTitleLength, m.windowWidth-20))
 			title = truncateText(title, maxTitleLen)
 
 			line := fmt.Sprintf("%s%s  %s",
@@ -291,7 +345,7 @@ func (m interactiveModel) View() string {
 	b.WriteString(strings.Repeat("─", min(SeparatorWidth, m.windowWidth)))
 	b.WriteString("\n")
 	fmt.Fprintf(&b, "総訪問数: %d\n", m.totalVisits)
-	b.WriteString(helpStyle.Render("↑/↓:移動  Enter:詳細  /:検索  r:更新  q:終了"))
+	b.WriteString(helpStyle.Render("↑/↓:移動  PgUp/PgDn:ページ移動  Enter:詳細  /:検索  r:更新  q:終了"))
 	b.WriteString("\n")
 
 	return b.String()
@@ -327,9 +381,10 @@ func (m interactiveModel) renderDetail() string {
 }
 
 // runInteractiveMode はインタラクティブモードを実行
-func runInteractiveMode(source *historySource) error {
+func runInteractiveMode(source *historySource, filter SearchFilter) error {
 	m := newInteractiveModel(source.db)
 	m.source = source
+	m.filter = filter
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	_, err := p.Run()
 	return err

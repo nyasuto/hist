@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func chromeConfig() Config {
@@ -256,5 +258,34 @@ func TestDomainLabel(t *testing.T) {
 		if got := domainLabel(url); got != want {
 			t.Errorf("domainLabel(%q) = %q, want %q", url, got, want)
 		}
+	}
+}
+
+// TestInteractiveReloadImportsLatest は対話画面の r キーで、最新の履歴を取り込むことのテスト
+func TestInteractiveReloadImportsLatest(t *testing.T) {
+	now := time.Now()
+	visit := chromeVisit{url: "https://example.com/", title: "最初", at: now, transition: chromeLink}
+	src := setupChromeHome(t, visit)
+	source, err := openHistorySource(chromeConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = source.Close() }()
+
+	m := newInteractiveModel(source.db)
+	m.source = source
+	writeChromeHistory(t, src, visit, chromeVisit{url: "https://new.example/", title: "新しい", at: now.Add(time.Minute), transition: chromeLink})
+
+	model, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("r")})
+	if cmd == nil {
+		t.Fatal("読み込みが始まらない")
+	}
+	model, _ = model.Update(cmd())
+	got := model.(interactiveModel)
+	if got.err != nil || len(got.visits) != 2 || got.visits[0].Title != "新しい" {
+		t.Errorf("読み込み直した履歴 = %+v, %v", got.visits, got.err)
+	}
+	if view := got.View(); !strings.Contains(view, "Chrome 履歴ブラウザ") {
+		t.Error("見出しがChromeになっていない")
 	}
 }

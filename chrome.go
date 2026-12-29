@@ -59,7 +59,7 @@ func getChromeHistoryPath(profile string) (string, error) {
 func describeChromeError(err error, userData, profile string) error {
 	switch {
 	case errors.Is(err, fs.ErrPermission):
-		return fmt.Errorf("履歴（Chrome）を読む許可がありません。「システム設定 > プライバシーとセキュリティ > フルディスクアクセス」で、お使いのターミナルを許可してください: %w", err)
+		return fmt.Errorf("履歴（Chrome）を読む権限がありません: %w\n%s", err, fullDiskAccessHelp)
 	case errors.Is(err, fs.ErrNotExist):
 		if profiles := listChromeProfiles(userData); len(profiles) > 0 {
 			return fmt.Errorf("プロファイル %q にChromeの履歴がありません。-profile で指定できるもの: %s", profile, strings.Join(profiles, ", "))
