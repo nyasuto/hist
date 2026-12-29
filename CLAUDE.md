@@ -1,6 +1,6 @@
 # hist
 
-macOS の Safari の履歴（`~/Library/Safari/History.db`）を読み取り専用で分析する Go 製の CLI。使い方は `README.md`、DB の構造は `docs/` にある。
+macOS の Safari と Chrome の履歴を分析する Go 製の CLI。Safari は `~/Library/Safari/History.db` を直接読む。Chrome はコピーを取り、hist の保存先（`~/Library/Application Support/hist/history.db`）に取り込んで読む。ブラウザ側の DB には書き込まない。使い方は `README.md`、DB の構造は `docs/` にある。
 
 ## 開発コマンド
 

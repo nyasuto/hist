@@ -1,6 +1,6 @@
 # hist
 
-macOS Safari の履歴を分析する CLI ツール
+macOS の Safari と Chrome の履歴を分析する CLI ツール
 
 ## インストール
 
@@ -142,6 +142,44 @@ Webサーバーモードには起動時のリストが常に使われ、`-no-ign
 
 `-since` には時間（`12h`）、日（`7d`）、週（`2w`）を指定でき、現在の時刻からさかのぼります。`-today`、`-yesterday`、`-since` は、互いに、または `-from` / `-to` と同時には使えません。
 
+### Chrome の履歴を見る
+
+`-browser chrome` を付けると、Chrome の履歴を同じように見られます。ほかのオプションと組み合わせられ、Chrome は起動したままで構いません。
+
+```bash
+./hist -browser chrome
+./hist -browser chrome -all
+./hist -browser chrome -i
+./hist -browser chrome -serve
+
+# 2つ目以降のプロファイル
+./hist -browser chrome -profile "Profile 1"
+```
+
+Chrome の履歴は約90日で消えるため、見るたびに新しい分を hist の保存先へ取り込みます。取り込んだ履歴は、Chrome で消えても残ります。`-serve` を開いたままのときは、ページを開くと最大1分おきに取り込みます。
+
+90日以上あけると、その間に消えた分は残りません。取り込みだけを行うには `-import` を使います。
+
+```bash
+./hist -import
+```
+
+**保存先:** `~/Library/Application Support/hist/history.db`（本人だけが読める権限で作成）
+
+件数は、Chrome の履歴画面と同じくリダイレクトの途中などを除いて数えます。同期しているほかの端末の履歴も含みます。
+
+#### 保存した履歴を消す
+
+Chrome で履歴を消しても、hist に保存した分は消えません。消すには、範囲を指定して `-delete` を実行します。件数の確認が出て、`y` と答えると消えます。Chrome 側の履歴は変わりません。
+
+```bash
+./hist -delete -domain example
+./hist -delete -search "keyword"
+./hist -delete -from 2026-12-01 -to 2026-12-31
+```
+
+消す対象は、同じ条件で表示される履歴と、表示されないリダイレクトの途中などです。消した訪問は、Chrome に残っていても再び取り込まれません。すべて消すには、保存先のファイルを削除します。その場合、Chrome に残っている分は次回また取り込まれます。
+
 ### エクスポート
 
 ```bash
@@ -173,6 +211,16 @@ Webサーバーモードには起動時のリストが常に使われ、`-no-ign
 | `-serve` | false | Webサーバーモードで起動 |
 | `-host` | 127.0.0.1 | Webサーバーの待ち受けアドレス |
 | `-port` | 8080 | Webサーバーのポート番号 |
+
+### Chrome と保存した履歴
+
+| フラグ | デフォルト | 説明 |
+|--------|-----------|------|
+| `-browser` | safari | 見るブラウザ（`safari` または `chrome`） |
+| `-profile` | Default | Chrome のプロファイルのフォルダ名 |
+| `-import` | false | Chrome の履歴を保存先に取り込むだけで終了 |
+| `-delete` | false | 条件に合う履歴を hist の保存先から削除 |
+| `-yes` | false | `-delete` の確認を省略 |
 
 ### 出力形式
 
@@ -231,7 +279,7 @@ Webサーバーモードには起動時のリストが常に使われ、`-no-ign
 ## 必要条件
 
 - macOS
-- Safari（履歴データ）
+- Safari または Chrome（履歴データ）
 - ビルドに Go 1.25.2 以上と C コンパイラ（Xcode Command Line Tools）
 
 ## ライセンス

@@ -299,6 +299,7 @@ func TestGetDomainStatsWithIgnoreList(t *testing.T) {
 
 // TestGetHourlyStats は時間帯別統計取得のテスト
 func TestGetHourlyStats(t *testing.T) {
+	setLocalTimezone(t, "UTC", 0) // テストデータの時刻はUTC
 	db := setupTestDB(t)
 	defer func() { _ = db.Close() }()
 	insertTestData(t, db)

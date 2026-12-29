@@ -43,7 +43,7 @@ homebrew_casks:
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
     directory: Casks
     homepage: "https://github.com/nyasuto/hist"
-    description: "Safari history analysis CLI tool for macOS"
+    description: "Safari and Chrome history analysis CLI tool for macOS"
     # v1.0.0-rc1 のような試験版はtapに載せない
     skip_upload: auto
     hooks:
