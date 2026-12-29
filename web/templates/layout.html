@@ -43,6 +43,7 @@
                 <a href="/{{if .Period}}?period={{.Period}}{{end}}" class="nav-link" {{if eq .Active "dashboard"}}aria-current="page"{{end}}>ダッシュボード</a>
                 <a href="/history{{if .Period}}?period={{.Period}}{{end}}" class="nav-link" {{if eq .Active "history"}}aria-current="page"{{end}}>履歴一覧</a>
                 <a href="/stats{{if .Period}}?period={{.Period}}{{end}}" class="nav-link" {{if eq .Active "stats"}}aria-current="page"{{end}}>統計</a>
+                <a href="/ignore{{if .Period}}?period={{.Period}}{{end}}" class="nav-link" {{if eq .Active "ignore"}}aria-current="page"{{end}}>イグノアリスト</a>
             </div>
         </div>
     </div>

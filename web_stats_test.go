@@ -164,7 +164,7 @@ func TestGetAllDomains(t *testing.T) {
 		testVisits{"about:blank", nil, "", 1, now},
 	)
 
-	domains, err := newSQLiteRepository(db).Domains([]string{"youtube.com"})
+	domains, err := newSQLiteRepository(db).Domains(SearchFilter{IgnoreDomains: []string{"youtube.com"}})
 	if err != nil {
 		t.Fatal(err)
 	}

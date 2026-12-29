@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"time"
 )
@@ -70,6 +71,19 @@ func (qb *QueryBuilder) WithIgnoreDomains(domains []string) *QueryBuilder {
 	return qb
 }
 
+// WithIgnoreURLs は除外するページの条件を追加。URLが完全に一致するものだけを除く
+func (qb *QueryBuilder) WithIgnoreURLs(urls []string) *QueryBuilder {
+	if len(urls) == 0 {
+		return qb
+	}
+	// 件数が多くてもパラメータ数の上限に当たらないよう、JSONの配列にまとめて渡す
+	// 文字列のスライスの変換は失敗しない
+	list, _ := json.Marshal(urls)
+	qb.where.WriteString(` AND hi.url NOT IN (SELECT value FROM json_each(?))`)
+	qb.args = append(qb.args, string(list))
+	return qb
+}
+
 // WithDateRange は日付範囲フィルタ条件を追加
 func (qb *QueryBuilder) WithDateRange(from, to time.Time) *QueryBuilder {
 	if !from.IsZero() {
@@ -89,7 +103,8 @@ func (qb *QueryBuilder) WithFilter(filter SearchFilter) *QueryBuilder {
 	return qb.WithKeyword(filter.Keyword).
 		WithDomain(filter.Domain).
 		WithDateRange(filter.From, filter.To).
-		WithIgnoreDomains(filter.IgnoreDomains)
+		WithIgnoreDomains(filter.IgnoreDomains).
+		WithIgnoreURLs(filter.IgnoreURLs)
 }
 
 // GroupBy はGROUP BY句を追加

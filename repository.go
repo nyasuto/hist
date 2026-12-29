@@ -25,8 +25,8 @@ type HistoryRepository interface {
 	DailyStats(days int, filter SearchFilter) ([]DailyStats, error)
 	// URLStats はURLごとの訪問数を、多い順に返す
 	URLStats(filter SearchFilter) ([]ContentStats, error)
-	// Domains は絞り込みの候補にするドメインを、名前順に返す
-	Domains(ignoreDomains []string) ([]string, error)
+	// Domains は絞り込みの候補にするドメインを、名前順に返す。条件はイグノアリストだけを使う
+	Domains(filter SearchFilter) ([]string, error)
 
 	// Close は履歴の読み取りを終える
 	Close() error
@@ -302,12 +302,12 @@ func (r *sqliteRepository) URLStats(filter SearchFilter) ([]ContentStats, error)
 }
 
 // Domains は絞り込みの候補にするドメインを名前順で取得
-// domain_expansionがないURLは、ホスト名を候補にする
-func (r *sqliteRepository) Domains(ignoreDomains []string) ([]string, error) {
+// domain_expansionがないURLは、ホスト名を候補にする。条件はイグノアリストだけを使う
+func (r *sqliteRepository) Domains(filter SearchFilter) ([]string, error) {
 	query, args := NewQueryBuilder(`
 		SELECT DISTINCT COALESCE(NULLIF(hi.domain_expansion, ''), ` + urlHostExpr + `) as domain
 		FROM history_items hi
-		WHERE 1=1`).WithIgnoreDomains(ignoreDomains).Build()
+		WHERE 1=1`).WithIgnoreDomains(filter.IgnoreDomains).WithIgnoreURLs(filter.IgnoreURLs).Build()
 	rows, err := r.db.Query(query+" ORDER BY domain", args...)
 	if err != nil {
 		return nil, fmt.Errorf("ドメイン一覧の取得に失敗: %w", err)

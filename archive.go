@@ -19,15 +19,18 @@ const (
 	archiveFileName      = "history.db"
 	archiveDirPerms      = 0700
 	archiveFilePerms     = 0600
-	archiveSchemaVersion = 1
 	archiveBusyTimeoutMS = "10000"
 )
 
-// archiveSchema は取り込んだ履歴を保存するDBの定義
+// archiveMigrations は保存先のDBの定義。前から順に適用し、適用した数を user_version に記録する
+// 公開済みのものは書き換えず、変更は末尾に足す
+var archiveMigrations = []string{archiveSchemaHistory, archiveSchemaIgnoredURLs}
+
+// archiveSchemaHistory は取り込んだ履歴の定義
 //
 // deleted_visits は、histから消した訪問がブラウザから再び取り込まれるのを防ぐ。
 // 消した内容を残さないよう、URLは持たず時刻だけを記録する。
-const archiveSchema = `
+const archiveSchemaHistory = `
 	CREATE TABLE pages (
 		id INTEGER PRIMARY KEY,
 		url TEXT NOT NULL UNIQUE,
@@ -50,6 +53,15 @@ const archiveSchema = `
 		profile TEXT NOT NULL,
 		visited_at INTEGER NOT NULL,
 		PRIMARY KEY (browser, profile, visited_at)
+	) WITHOUT ROWID;
+`
+
+// archiveSchemaIgnoredURLs は一覧と集計から外すページの定義。どのブラウザの履歴にも使う
+const archiveSchemaIgnoredURLs = `
+	CREATE TABLE ignored_urls (
+		url TEXT PRIMARY KEY,
+		title TEXT NOT NULL DEFAULT '',
+		added_at INTEGER NOT NULL -- UNIX時刻（秒）
 	) WITHOUT ROWID;
 `
 
@@ -138,13 +150,19 @@ func migrateArchive(db *sql.DB) error {
 	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return fmt.Errorf("保存先を読めませんでした: %w", err)
 	}
+	latest := len(archiveMigrations)
 	switch {
-	case version == archiveSchemaVersion:
+	case version == latest:
 		return nil
-	case version > archiveSchemaVersion:
+	case version > latest:
 		return errors.New("保存先が新しいバージョンのhistで作られています。histを更新してください")
 	}
-	if _, err := tx.Exec(archiveSchema + fmt.Sprintf("PRAGMA user_version = %d;", archiveSchemaVersion)); err != nil {
+	for _, migration := range archiveMigrations[version:] {
+		if _, err := tx.Exec(migration); err != nil {
+			return fmt.Errorf("保存先の作成に失敗: %w", err)
+		}
+	}
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", latest)); err != nil {
 		return fmt.Errorf("保存先の作成に失敗: %w", err)
 	}
 	return tx.Commit()

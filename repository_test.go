@@ -61,7 +61,7 @@ func (f *fakeRepository) URLStats(SearchFilter) ([]ContentStats, error) {
 	return nil, f.result("URLStats")
 }
 
-func (f *fakeRepository) Domains([]string) ([]string, error) {
+func (f *fakeRepository) Domains(SearchFilter) ([]string, error) {
 	return nil, f.result("Domains")
 }
 

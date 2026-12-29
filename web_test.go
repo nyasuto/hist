@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -20,6 +21,10 @@ import (
 // newTestServer はダミーの履歴を使うWebサーバーのハンドラーを返す
 func newTestServer(t *testing.T, ignore []string, visits ...testVisits) (http.Handler, *sql.DB) {
 	t.Helper()
+	// イグノアリストのページの保存先を、一時フォルダにする
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	db := setupTestDB(t)
 	// メモリ上のDBは接続ごとに別物になるため、接続を1つに限る
 	db.SetMaxOpenConns(1)
@@ -329,7 +334,7 @@ func TestNoExternalResources(t *testing.T) {
 	resource := regexp.MustCompile(`<(?:script|link|img)[^>]*(?:src|href)="([^"]*)"`)
 	inline := regexp.MustCompile(`<style|<script>|\son[a-z]+="|\sstyle="`)
 
-	for _, path := range []string{"/", "/domain?d=example.com", "/history", "/stats", "/nothing"} {
+	for _, path := range []string{"/", "/domain?d=example.com", "/history", "/stats", "/ignore", "/nothing"} {
 		status := 200
 		if path == "/nothing" {
 			status = 404

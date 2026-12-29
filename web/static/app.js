@@ -40,6 +40,21 @@
     });
   }
 
+  // コンテンツ一覧の選択。選ぶまでボタンを押せないようにし、選んだ数を出す
+  const selectForm = $('[data-select-form]');
+  const selectSubmit = $('[data-select-submit]');
+  if (selectSubmit) {
+    const update = () => {
+      const count = selectForm.querySelectorAll('input[name=url]:checked').length;
+      selectSubmit.disabled = count === 0;
+      selectSubmit.classList.toggle('btn-primary', count > 0);
+      selectSubmit.classList.toggle('btn-disabled', count === 0);
+      selectSubmit.textContent = count > 0 ? `選んだ${count}件をイグノアリストに追加` : '選んだページをイグノアリストに追加';
+    };
+    selectForm.addEventListener('change', update);
+    addEventListener('pageshow', update);
+  }
+
   // 読み込み中の表示
   const loading = (on) => document.documentElement.classList.toggle('is-loading', on);
   addEventListener('pageshow', () => loading(false));

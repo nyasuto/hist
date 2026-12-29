@@ -76,6 +76,7 @@ type SearchFilter struct {
 	From          time.Time
 	To            time.Time
 	IgnoreDomains []string
+	IgnoreURLs    []string // 完全に一致するURLだけを除外する
 }
 
 // AnalysisResult は分析結果全体を表す
@@ -110,6 +111,8 @@ type Config struct {
 
 	// フィルタ
 	Filter SearchFilter
+	// NoIgnore はイグノアリストを使わないことを表す
+	NoIgnore bool
 
 	// 出力形式
 	JSONOutput bool
@@ -352,8 +355,8 @@ func parseFlags() Config {
 	assumeYes := flag.Bool("yes", false, "-delete の確認を省略")
 
 	// イグノアリスト管理
-	ignoreAdd := flag.String("ignore-add", "", "ドメインをイグノアリストに追加")
-	ignoreRemove := flag.String("ignore-remove", "", "ドメインをイグノアリストから削除")
+	ignoreAdd := flag.String("ignore-add", "", "ドメインまたはページのURLをイグノアリストに追加")
+	ignoreRemove := flag.String("ignore-remove", "", "ドメインまたはページのURLをイグノアリストから削除")
 	ignoreList := flag.Bool("ignore-list", false, "イグノアリストを表示")
 	noIgnore := flag.Bool("no-ignore", false, "イグノアリストを無視して実行")
 
@@ -367,24 +370,10 @@ func parseFlags() Config {
 	}
 
 	// イグノアリスト管理コマンドの処理
-	if *ignoreList {
-		if err := PrintIgnoreList(); err != nil {
+	if *ignoreList || *ignoreAdd != "" || *ignoreRemove != "" {
+		if err := runIgnoreCommand(*ignoreAdd, *ignoreRemove); err != nil {
 			exitWithError("エラー: %v\n", err)
 		}
-		os.Exit(0)
-	}
-	if *ignoreAdd != "" {
-		if err := AddToIgnoreList(*ignoreAdd); err != nil {
-			exitWithError("エラー: %v\n", err)
-		}
-		fmt.Printf("イグノアリストに追加しました: %s\n", *ignoreAdd)
-		os.Exit(0)
-	}
-	if *ignoreRemove != "" {
-		if err := RemoveFromIgnoreList(*ignoreRemove); err != nil {
-			exitWithError("エラー: %v\n", err)
-		}
-		fmt.Printf("イグノアリストから削除しました: %s\n", *ignoreRemove)
 		os.Exit(0)
 	}
 
@@ -431,6 +420,16 @@ func parseFlags() Config {
 			exitWithError("エラー: イグノアリストの読み込みに失敗: %v\n", err)
 		}
 		filter.IgnoreDomains = ignoreDomains
+
+		archivePath, err := getArchivePath()
+		if err != nil {
+			exitWithError("エラー: %v\n", err)
+		}
+		ignoredURLs, err := loadIgnoredURLs(archivePath)
+		if err != nil {
+			exitWithError("エラー: イグノアリストの読み込みに失敗: %v\n", err)
+		}
+		filter.IgnoreURLs = ignoredURLStrings(ignoredURLs)
 	}
 
 	// 表示オプションの正規化
@@ -465,6 +464,7 @@ func parseFlags() Config {
 		ShowTopPages: topPages,
 		Report:       *report,
 		Filter:       filter,
+		NoIgnore:     *noIgnore,
 		JSONOutput:   *jsonOutput,
 		CSVOutput:    *csvOutput,
 		TSVOutput:    *tsvOutput,
