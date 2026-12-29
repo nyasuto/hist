@@ -1,0 +1,15 @@
+{{define "error.html"}}
+{{template "head" .}}
+<div class="card">
+    <h1 class="card-title">{{.Message}}</h1>
+    {{if .Detail}}
+    <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">時間をおいて読み込み直しても続くときは、histを起動し直してください。</p>
+    <details class="mt-4 text-sm text-gray-500 dark:text-gray-400">
+        <summary class="cursor-pointer">エラーの内容</summary>
+        <p class="mt-2 break-all font-mono">{{.Detail}}</p>
+    </details>
+    {{end}}
+    <p class="mt-6"><a href="/" class="btn">ダッシュボードを開く</a></p>
+</div>
+{{template "foot" .}}
+{{end}}

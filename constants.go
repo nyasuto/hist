@@ -34,6 +34,8 @@ const (
 	WebDashboardRecentVisits = 5
 	// WebDefaultDays は統計ページのデフォルト日数
 	WebDefaultDays = 30
+	// WebDomainContents はドメイン詳細に表示するページの最大件数
+	WebDomainContents = 100
 )
 
 // インタラクティブモード関連の定数
