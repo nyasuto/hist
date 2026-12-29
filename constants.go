@@ -6,8 +6,8 @@ const (
 	SafariHistoryPath = "Library/Safari/History.db"
 	// SQLiteDriver はSQLiteのドライバ名
 	SQLiteDriver = "sqlite3"
-	// SQLiteReadOnlyMode は読み取り専用モードのクエリパラメータ
-	SQLiteReadOnlyMode = "?mode=ro"
+	// SQLiteReadOnlyQuery は読み取り専用で開くためのURIのクエリ
+	SQLiteReadOnlyQuery = "mode=ro"
 )
 
 // CLI デフォルト値
@@ -38,10 +38,16 @@ const (
 
 // インタラクティブモード関連の定数
 const (
-	// DefaultPageSize はインタラクティブモードのデフォルトページサイズ
+	// DefaultPageSize は画面の高さが分かるまでの表示件数
 	DefaultPageSize = 15
-	// MinPageSize はインタラクティブモードの最小ページサイズ
-	MinPageSize = 5
+	// InteractiveLoadSize は1回に読み込む件数
+	InteractiveLoadSize = 200
+	// InteractiveChromeLines は見出しやフッターなど、一覧以外が使う行数
+	InteractiveChromeLines = 10
+	// InteractiveItemLines は履歴1件が使う行数（タイトルとドメイン）
+	InteractiveItemLines = 2
+	// MinTitleLength はタイトルの最小表示幅
+	MinTitleLength = 10
 	// MaxTitleLength はタイトルの最大表示幅（全角は2）
 	MaxTitleLength = 60
 	// SeparatorWidth はセパレータの幅

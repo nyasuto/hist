@@ -46,24 +46,32 @@ func (qb *QueryBuilder) WithDomain(domain string) *QueryBuilder {
 	return qb
 }
 
+// urlHostExpr はURLのホスト名を取り出すSQL式（extractDomain と同じ結果になる）
+// ホスト名の後ろに来る ? # : を / にそろえてから、最初の / までを取り出す
+const urlHostExpr = `CASE WHEN instr(url, '://') > 0 THEN ` +
+	`substr(` + urlAfterScheme + `, 1, instr(` + urlAfterScheme + `, '/') - 1) ELSE '' END`
+
+const urlAfterScheme = `(replace(replace(replace(substr(url, instr(url, '://') + 3), '?', '/'), '#', '/'), ':', '/') || '/')`
+
 // WithIgnoreDomains は除外ドメイン条件を追加
-// サブドメインも含めて除外（例: "google" → "google", "accounts.google", "docs.google" 等を除外）
-// domain_expansionがNULL/空の場合はURLからドメインを判定
+// サブドメインも含めて除外（例: "google" → "google.com", "accounts.google.com" 等を除外）
+// 判定は shouldIgnoreDomain と同じで、ホスト名を . で区切った並びに一致するかを見る
 func (qb *QueryBuilder) WithIgnoreDomains(domains []string) *QueryBuilder {
+	var conditions []string
 	for _, d := range domains {
 		if d != "" {
-			// domain_expansionがNULL/空の場合はURL自体でチェック
-			// NULLの場合: domain_expansion != 'x' は NULL（UNKNOWN）になるため、
-			// COALESCE で空文字列に変換してから比較
-			qb.where.WriteString(` AND COALESCE(hi.domain_expansion, '') != ?`)
-			qb.where.WriteString(` AND COALESCE(hi.domain_expansion, '') NOT LIKE ?`)
-			// URL自体もチェック（domain_expansionがNULLの場合のフォールバック）
-			// ドメイン部分にマッチ: ://domain. または ://domain/ または ://sub.domain.
-			qb.where.WriteString(` AND hi.url NOT LIKE ?`)
-			qb.where.WriteString(` AND hi.url NOT LIKE ?`)
-			qb.args = append(qb.args, d, "%."+d, "%://"+d+".%", "%://%."+d+".%")
+			conditions = append(conditions, `instr(host, ?) > 0`)
+			qb.args = append(qb.args, "."+d+".")
 		}
 	}
+	if len(conditions) == 0 {
+		return qb
+	}
+
+	// 訪問ごとにホスト名を計算し直さないよう、MATERIALIZED でページごとに1回だけ計算する
+	qb.where.WriteString(` AND hi.id NOT IN (` +
+		`WITH hosts AS MATERIALIZED (SELECT id, '.' || ` + urlHostExpr + ` || '.' AS host FROM history_items) ` +
+		`SELECT id FROM hosts WHERE ` + strings.Join(conditions, ` OR `) + `)`)
 	return qb
 }
 
@@ -87,6 +95,12 @@ func (qb *QueryBuilder) WithFilter(filter SearchFilter) *QueryBuilder {
 		WithDomain(filter.Domain).
 		WithDateRange(filter.From, filter.To).
 		WithIgnoreDomains(filter.IgnoreDomains)
+}
+
+// GroupBy はGROUP BY句を追加
+func (qb *QueryBuilder) GroupBy(column string) *QueryBuilder {
+	qb.where.WriteString(` GROUP BY ` + column)
+	return qb
 }
 
 // OrderByDesc はORDER BY DESC句を追加
