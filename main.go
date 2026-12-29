@@ -2,12 +2,9 @@ package main
 
 import (
 	"database/sql"
-	"encoding/csv"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -537,196 +534,6 @@ func getTotalVisits(db *sql.DB) (int, error) {
 	return count, nil
 }
 
-// writeCSV はCSV/TSV形式で結果を出力
-func writeCSV(w io.Writer, result AnalysisResult, showHistory, showDomains, showHourly, showDaily bool, delimiter rune) error {
-	writer := csv.NewWriter(w)
-	writer.Comma = delimiter
-	defer writer.Flush()
-
-	// 履歴一覧
-	if showHistory && len(result.RecentVisits) > 0 {
-		if err := writer.Write([]string{"visit_time", "title", "domain", "url"}); err != nil {
-			return err
-		}
-		for _, v := range result.RecentVisits {
-			record := []string{
-				v.VisitTime.Format(TimeFormatFull),
-				v.Title,
-				v.Domain,
-				v.URL,
-			}
-			if err := writer.Write(record); err != nil {
-				return err
-			}
-		}
-	}
-
-	// ドメイン統計
-	if showDomains && len(result.DomainStats) > 0 {
-		if showHistory && len(result.RecentVisits) > 0 {
-			if err := writer.Write([]string{}); err != nil {
-				return err
-			}
-		}
-		if err := writer.Write([]string{"domain", "visit_count"}); err != nil {
-			return err
-		}
-		for _, s := range result.DomainStats {
-			record := []string{s.Domain, fmt.Sprintf("%d", s.VisitCount)}
-			if err := writer.Write(record); err != nil {
-				return err
-			}
-		}
-	}
-
-	// 時間帯統計
-	if showHourly && len(result.HourlyStats) > 0 {
-		if (showHistory && len(result.RecentVisits) > 0) || (showDomains && len(result.DomainStats) > 0) {
-			if err := writer.Write([]string{}); err != nil {
-				return err
-			}
-		}
-		if err := writer.Write([]string{"hour", "visit_count"}); err != nil {
-			return err
-		}
-		for _, s := range result.HourlyStats {
-			record := []string{fmt.Sprintf("%02d:00", s.Hour), fmt.Sprintf("%d", s.VisitCount)}
-			if err := writer.Write(record); err != nil {
-				return err
-			}
-		}
-	}
-
-	// 日別統計
-	if showDaily && len(result.DailyStats) > 0 {
-		if (showHistory && len(result.RecentVisits) > 0) || (showDomains && len(result.DomainStats) > 0) || (showHourly && len(result.HourlyStats) > 0) {
-			if err := writer.Write([]string{}); err != nil {
-				return err
-			}
-		}
-		if err := writer.Write([]string{"date", "visit_count"}); err != nil {
-			return err
-		}
-		for _, s := range result.DailyStats {
-			record := []string{s.Date, fmt.Sprintf("%d", s.VisitCount)}
-			if err := writer.Write(record); err != nil {
-				return err
-			}
-		}
-	}
-
-	// ページ別ランキング（-top-pages のときだけ結果に入る）
-	if len(result.TopPages) > 0 {
-		if (showHistory && len(result.RecentVisits) > 0) || (showDomains && len(result.DomainStats) > 0) || (showHourly && len(result.HourlyStats) > 0) || (showDaily && len(result.DailyStats) > 0) {
-			if err := writer.Write([]string{}); err != nil {
-				return err
-			}
-		}
-		if err := writer.Write([]string{"title", "url", "domain", "visit_count", "last_visit"}); err != nil {
-			return err
-		}
-		for _, p := range result.TopPages {
-			record := []string{p.Title, p.URL, p.Domain, fmt.Sprintf("%d", p.VisitCount), p.LastVisit.Format(TimeFormatFull)}
-			if err := writer.Write(record); err != nil {
-				return err
-			}
-		}
-	}
-
-	return nil
-}
-
-// printTextOutput はテキスト形式で結果を出力
-func printTextOutput(result AnalysisResult, showHistory, showDomains, showHourly, showDaily bool) {
-	fmt.Printf("\n📊 %s 履歴分析結果\n", result.browserName)
-	fmt.Printf("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
-	fmt.Printf("総訪問数: %d\n\n", result.TotalVisits)
-
-	if showHistory && len(result.RecentVisits) > 0 {
-		fmt.Printf("📝 最近の訪問履歴\n")
-		fmt.Printf("─────────────────────────────────────────\n")
-		for _, v := range result.RecentVisits {
-			title := v.Title
-			if title == "" {
-				title = "(タイトルなし)"
-			}
-			title = truncateText(title, TitleTruncateLength)
-			fmt.Printf("  %s  %s\n", v.VisitTime.Format(TimeFormatDateTime), title)
-			if v.Domain != "" {
-				fmt.Printf("              📍 %s\n", v.Domain)
-			}
-		}
-		fmt.Println()
-	}
-
-	if showDomains && len(result.DomainStats) > 0 {
-		fmt.Printf("🌐 ドメイン別訪問数 (Top %d)\n", len(result.DomainStats))
-		fmt.Printf("─────────────────────────────────────────\n")
-		maxCount := result.DomainStats[0].VisitCount
-		for _, s := range result.DomainStats {
-			barLen := int(float64(s.VisitCount) / float64(maxCount) * BarChartWidth)
-			bar := strings.Repeat("█", barLen)
-			fmt.Printf("  %-20s %s %d\n", s.Domain, bar, s.VisitCount)
-		}
-		fmt.Println()
-	}
-
-	if showHourly && len(result.HourlyStats) > 0 {
-		fmt.Printf("⏰ 時間帯別訪問数\n")
-		fmt.Printf("─────────────────────────────────────────\n")
-		maxCount := 0
-		for _, s := range result.HourlyStats {
-			if s.VisitCount > maxCount {
-				maxCount = s.VisitCount
-			}
-		}
-		for _, s := range result.HourlyStats {
-			barLen := 0
-			if maxCount > 0 {
-				barLen = int(float64(s.VisitCount) / float64(maxCount) * BarChartWidth)
-			}
-			bar := strings.Repeat("█", barLen)
-			fmt.Printf("  %02d:00  %s %d\n", s.Hour, bar, s.VisitCount)
-		}
-		fmt.Println()
-	}
-
-	if showDaily && len(result.DailyStats) > 0 {
-		fmt.Printf("📅 日別訪問数 (過去%d日間)\n", len(result.DailyStats))
-		fmt.Printf("─────────────────────────────────────────\n")
-		maxCount := 0
-		for _, s := range result.DailyStats {
-			if s.VisitCount > maxCount {
-				maxCount = s.VisitCount
-			}
-		}
-		for _, s := range result.DailyStats {
-			barLen := 0
-			if maxCount > 0 {
-				barLen = int(float64(s.VisitCount) / float64(maxCount) * BarChartWidth)
-			}
-			bar := strings.Repeat("█", barLen)
-			fmt.Printf("  %s  %s %d\n", s.Date, bar, s.VisitCount)
-		}
-		fmt.Println()
-	}
-
-	if len(result.TopPages) > 0 {
-		fmt.Printf("⭐ よく見るページ (Top %d)\n", len(result.TopPages))
-		fmt.Printf("─────────────────────────────────────────\n")
-		for i, p := range result.TopPages {
-			title := p.Title
-			if title == "" {
-				title = "(タイトルなし)"
-			}
-			fmt.Printf("  %2d. %s\n", i+1, truncateText(title, TitleTruncateLength))
-			fmt.Printf("      %d回  最後に見た日時: %s\n", p.VisitCount, p.LastVisit.Format(TimeFormatDateTime))
-			fmt.Printf("      %s\n", p.URL)
-		}
-		fmt.Println()
-	}
-}
-
 // isFlagSet はフラグがコマンドラインで明示的に指定されたかを返す
 func isFlagSet(name string) bool {
 	found := false
@@ -1000,39 +807,25 @@ func runCLIMode(source *historySource, config Config) error {
 	return outputResult(result, config)
 }
 
-// outputResult は結果を指定された形式で出力する
+// outputResult は結果を指定された形式で、標準出力かファイルに出力する
 func outputResult(result AnalysisResult, config Config) error {
-	// 出力先を決定
-	var output io.Writer = os.Stdout
-	if config.OutputFile != "" {
-		f, err := os.Create(config.OutputFile)
-		if err != nil {
-			return fmt.Errorf("ファイル作成エラー: %w", err)
-		}
-		defer func() { _ = f.Close() }()
-		output = f
+	formatter := newFormatter(config)
+	if config.OutputFile == "" {
+		return formatter.Format(os.Stdout, result)
 	}
 
-	// 出力形式に応じて出力
-	switch {
-	case config.JSONOutput:
-		encoder := json.NewEncoder(output)
-		encoder.SetIndent("", "  ")
-		if err := encoder.Encode(result); err != nil {
-			return fmt.Errorf("JSON出力エラー: %w", err)
-		}
-	case config.CSVOutput:
-		if err := writeCSV(output, result, config.ShowHistory, config.ShowDomains, config.ShowHourly, config.ShowDaily, ','); err != nil {
-			return fmt.Errorf("CSV出力エラー: %w", err)
-		}
-	case config.TSVOutput:
-		if err := writeCSV(output, result, config.ShowHistory, config.ShowDomains, config.ShowHourly, config.ShowDaily, '\t'); err != nil {
-			return fmt.Errorf("TSV出力エラー: %w", err)
-		}
-	default:
-		printTextOutput(result, config.ShowHistory, config.ShowDomains, config.ShowHourly, config.ShowDaily)
+	f, err := os.Create(config.OutputFile)
+	if err != nil {
+		return fmt.Errorf("ファイル作成エラー: %w", err)
 	}
-
+	if err := formatter.Format(f, result); err != nil {
+		_ = f.Close()
+		return err
+	}
+	// 書き込みの失敗は、閉じるときに初めて分かることがある
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("ファイルの保存に失敗: %w", err)
+	}
 	return nil
 }
 

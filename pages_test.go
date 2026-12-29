@@ -119,7 +119,7 @@ func TestWriteCSVTopPages(t *testing.T) {
 		LastVisit: time.Date(2026, 6, 10, 12, 0, 0, 0, time.Local),
 	}}}
 	var buf bytes.Buffer
-	if err := writeCSV(&buf, result, false, false, false, false, ','); err != nil {
+	if err := (csvFormatter{delimiter: ','}).Format(&buf, result); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := csv.NewReader(&buf).ReadAll()
