@@ -1,6 +1,9 @@
 # Binary
 hist
 
+# GoReleaser
+dist/
+
 # IDE
 .idea/
 .vscode/
