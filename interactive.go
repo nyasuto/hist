@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"unicode"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -169,30 +170,33 @@ func (m interactiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // handleSearchInput は検索モードのキー入力を処理
 func (m interactiveModel) handleSearchInput(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "enter":
+	// 入力された文字列がキー名（"enter" など）と一致しても誤認しないよう、種類で判定する
+	switch msg.Type {
+	case tea.KeyEnter:
 		m.searchMode = false
 		m.filter.Keyword = m.searchInput
 		m.cursor = 0
 		return m, m.loadVisits()
 
-	case "esc":
+	case tea.KeyEsc:
 		m.searchMode = false
 		m.searchInput = m.filter.Keyword
 		return m, nil
 
-	case "backspace":
-		if len(m.searchInput) > 0 {
-			m.searchInput = m.searchInput[:len(m.searchInput)-1]
+	case tea.KeyBackspace:
+		if runes := []rune(m.searchInput); len(runes) > 0 {
+			m.searchInput = string(runes[:len(runes)-1])
 		}
 
-	case "ctrl+c":
+	case tea.KeyCtrlC:
 		return m, tea.Quit
 
-	default:
-		// 通常の文字入力
-		if len(msg.String()) == 1 {
-			m.searchInput += msg.String()
+	case tea.KeyRunes, tea.KeySpace:
+		// 日本語入力や貼り付けでは、複数の文字がまとめて届く
+		for _, r := range msg.Runes {
+			if !unicode.IsControl(r) {
+				m.searchInput += string(r)
+			}
 		}
 	}
 
@@ -245,9 +249,7 @@ func (m interactiveModel) View() string {
 			}
 			// タイトルを切り詰め
 			maxTitleLen := min(MaxTitleLength, m.windowWidth-20)
-			if len(title) > maxTitleLen {
-				title = title[:maxTitleLen-3] + "..."
-			}
+			title = truncateText(title, maxTitleLen)
 
 			line := fmt.Sprintf("%s%s  %s",
 				cursor,

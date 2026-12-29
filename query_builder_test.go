@@ -92,7 +92,7 @@ func TestQueryBuilderWithDateRange(t *testing.T) {
 	qb := NewQueryBuilder(baseQuery).WithDateRange(from, to)
 
 	query, args := qb.Build()
-	expectedQuery := baseQuery + ` AND hv.visit_time >= ?` + ` AND hv.visit_time <= ?`
+	expectedQuery := baseQuery + ` AND hv.visit_time >= ?` + ` AND hv.visit_time < ?`
 	if query != expectedQuery {
 		t.Errorf("期待値 %q, 実際 %q", expectedQuery, query)
 	}
@@ -126,7 +126,7 @@ func TestQueryBuilderWithToDateOnly(t *testing.T) {
 	qb := NewQueryBuilder(baseQuery).WithDateRange(zeroTime, to)
 
 	query, args := qb.Build()
-	expectedQuery := baseQuery + ` AND hv.visit_time <= ?`
+	expectedQuery := baseQuery + ` AND hv.visit_time < ?`
 	if query != expectedQuery {
 		t.Errorf("期待値 %q, 実際 %q", expectedQuery, query)
 	}

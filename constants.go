@@ -20,6 +20,8 @@ const (
 	DefaultPathLimit = 5
 	// DefaultDailyDays は日別統計のデフォルト日数
 	DefaultDailyDays = 7
+	// DefaultWebHost はWebサーバーのデフォルトの待ち受けアドレス（この端末からのみ接続可）
+	DefaultWebHost = "127.0.0.1"
 	// DefaultWebPort はWebサーバーのデフォルトポート
 	DefaultWebPort = 8080
 )
@@ -40,11 +42,11 @@ const (
 	DefaultPageSize = 15
 	// MinPageSize はインタラクティブモードの最小ページサイズ
 	MinPageSize = 5
-	// MaxTitleLength はタイトルの最大表示長
+	// MaxTitleLength はタイトルの最大表示幅（全角は2）
 	MaxTitleLength = 60
 	// SeparatorWidth はセパレータの幅
 	SeparatorWidth = 50
-	// TitleTruncateLength はテキスト出力でのタイトル切り詰め長
+	// TitleTruncateLength はテキスト出力でのタイトルの最大表示幅（全角は2）
 	TitleTruncateLength = 50
 )
 
