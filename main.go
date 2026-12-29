@@ -778,7 +778,7 @@ func parseFlags() Config {
 	port := flag.Int("port", DefaultWebPort, "Webサーバーのポート番号")
 
 	// 履歴の取得元
-	browser := flag.String("browser", BrowserSafari, "見るブラウザ（safari または chrome）")
+	browser := flag.String("browser", DefaultBrowser, "見るブラウザ（chrome または safari）")
 	profile := flag.String("profile", "", "Chromeのプロファイルのフォルダ名（省略時は "+DefaultChromeProfile+"）")
 
 	// 保存した履歴の管理

@@ -64,7 +64,7 @@ func describeChromeError(err error, userData, profile string) error {
 		if profiles := listChromeProfiles(userData); len(profiles) > 0 {
 			return fmt.Errorf("プロファイル %q にChromeの履歴がありません。-profile で指定できるもの: %s", profile, strings.Join(profiles, ", "))
 		}
-		return fmt.Errorf("履歴（Chrome）が見つかりません: %w", err)
+		return fmt.Errorf("履歴（Chrome）が見つかりません。Safariの履歴を見るには、-browser safari を付けてください: %w", err)
 	default:
 		return fmt.Errorf("履歴（Chrome）を確認できません: %w", err)
 	}
