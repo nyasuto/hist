@@ -496,7 +496,7 @@ func (s *WebServer) handleExport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var buf bytes.Buffer
-	if err := writeCSV(&buf, AnalysisResult{RecentVisits: visits}, true, false, false, false, delimiter); err != nil {
+	if err := (csvFormatter{delimiter: delimiter}).Format(&buf, AnalysisResult{RecentVisits: visits}); err != nil {
 		s.renderError(w, err)
 		return
 	}
