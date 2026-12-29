@@ -1,182 +1,94 @@
 {{define "dashboard.html"}}
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ダッシュボード - {{browserName}}履歴分析</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <style>
-        .bar {
-            transition: width 0.3s ease;
-        }
-        details[open] > summary .chevron {
-            transform: rotate(90deg);
-        }
-        .chevron {
-            transition: transform 0.2s ease;
-        }
-    </style>
-</head>
-<body class="bg-gray-100 min-h-screen">
-    {{template "nav"}}
+{{template "head" .}}
+<nav class="mb-6 flex flex-wrap gap-2" aria-label="期間">
+    {{range periods}}
+    <a href="/{{if .Value}}?period={{.Value}}{{end}}" class="btn {{if eq .Value $.Period}}btn-primary{{end}}" {{if eq .Value $.Period}}aria-current="true"{{end}}>{{.Label}}</a>
+    {{end}}
+</nav>
 
-    <main class="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
-<div class="px-4 py-6 sm:px-0">
-    <!-- 統計カード -->
-    <div class="grid grid-cols-1 gap-5 sm:grid-cols-3 mb-8">
-        <div class="bg-white overflow-hidden shadow rounded-lg">
-            <div class="p-5">
-                <div class="flex items-center">
-                    <div class="flex-shrink-0">
-                        <svg class="h-6 w-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
-                        </svg>
-                    </div>
-                    <div class="ml-5 w-0 flex-1">
-                        <dl>
-                            <dt class="text-sm font-medium text-gray-500 truncate">総訪問数</dt>
-                            <dd class="text-3xl font-semibold text-gray-900">{{.TotalVisits}}</dd>
-                        </dl>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="bg-white overflow-hidden shadow rounded-lg">
-            <div class="p-5">
-                <div class="flex items-center">
-                    <div class="flex-shrink-0">
-                        <svg class="h-6 w-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9"></path>
-                        </svg>
-                    </div>
-                    <div class="ml-5 w-0 flex-1">
-                        <dl>
-                            <dt class="text-sm font-medium text-gray-500 truncate">ドメイン数</dt>
-                            <dd class="text-3xl font-semibold text-gray-900">{{len .DomainPathStats}}</dd>
-                        </dl>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <div class="bg-white overflow-hidden shadow rounded-lg">
-            <div class="p-5">
-                <div class="flex items-center">
-                    <div class="flex-shrink-0">
-                        <svg class="h-6 w-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
-                        </svg>
-                    </div>
-                    <div class="ml-5 w-0 flex-1">
-                        <dl>
-                            <dt class="text-sm font-medium text-gray-500 truncate">トップドメイン</dt>
-                            <dd class="text-3xl font-semibold text-gray-900">
-                                {{if .DomainPathStats}}{{(index .DomainPathStats 0).Domain}}{{else}}-{{end}}
-                            </dd>
-                        </dl>
-                    </div>
-                </div>
-            </div>
-        </div>
+<!-- 統計カード -->
+<dl class="grid grid-cols-2 gap-4 mb-8 sm:grid-cols-3 sm:gap-5">
+    <div class="card">
+        <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">総訪問数</dt>
+        <dd class="text-3xl font-semibold text-gray-900 dark:text-gray-100">{{.TotalVisits}}</dd>
     </div>
+    <div class="card">
+        <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">ドメイン数</dt>
+        <dd class="text-3xl font-semibold text-gray-900 dark:text-gray-100">{{.DomainCount}}</dd>
+    </div>
+    <div class="card col-span-2 sm:col-span-1">
+        <dt class="text-sm font-medium text-gray-500 dark:text-gray-400">トップドメイン</dt>
+        <dd class="truncate text-3xl font-semibold text-gray-900 dark:text-gray-100">{{if .DomainPathStats}}{{(index .DomainPathStats 0).Domain}}{{else}}-{{end}}</dd>
+    </div>
+</dl>
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
-        <!-- ドメイン別統計（パス階層表示） -->
-        <div class="bg-white shadow rounded-lg">
-            <div class="px-4 py-5 sm:p-6">
-                <h3 class="text-lg leading-6 font-medium text-gray-900 mb-4">ドメイン別訪問数（Top 10）</h3>
-                <div class="space-y-2">
-                    {{range .DomainPathStats}}
-                    {{if .HasPaths}}
-                    <details class="group">
-                        <summary class="flex items-center cursor-pointer list-none hover:bg-gray-50 rounded p-1 -ml-1">
-                            <svg class="chevron w-4 h-4 text-gray-400 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
-                            </svg>
-                            <a href="/domain?d={{.Domain}}" class="w-40 truncate text-sm font-medium text-gray-700 hover:text-blue-600" onclick="event.stopPropagation()">{{.Domain}}</a>
-                            <div class="flex-1 mx-4">
-                                <div class="bg-gray-200 rounded-full h-4">
-                                    <div class="bg-blue-500 rounded-full h-4 bar" style="width: {{percentage .TotalCount $.MaxDomainHits}}%"></div>
-                                </div>
-                            </div>
-                            <div class="w-16 text-right text-sm font-medium text-gray-700">{{.TotalCount}}</div>
-                        </summary>
-                        <div class="ml-6 mt-1 space-y-1 border-l-2 border-gray-200 pl-4">
-                            {{range .Paths}}
-                            <a href="/history?search={{.Path}}" class="flex items-center hover:bg-blue-50 rounded p-1 -ml-1 group/item">
-                                <div class="w-40 truncate text-sm text-gray-600 group-hover/item:text-blue-600" title="{{.Path}}">{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}}</div>
-                                <div class="flex-1 mx-4">
-                                    <div class="bg-gray-100 rounded-full h-3">
-                                        <div class="bg-blue-400 rounded-full h-3 bar" style="width: {{percentage .VisitCount $.MaxDomainHits}}%"></div>
-                                    </div>
-                                </div>
-                                <div class="w-16 text-right text-sm text-gray-500">{{.VisitCount}}</div>
-                            </a>
-                            {{end}}
-                            {{if gt .OtherCount 0}}
-                            <div class="flex items-center p-1 -ml-1 text-gray-400">
-                                <div class="w-40 truncate text-sm italic">その他</div>
-                                <div class="flex-1 mx-4">
-                                    <div class="bg-gray-100 rounded-full h-3">
-                                        <div class="bg-gray-300 rounded-full h-3 bar" style="width: {{percentage .OtherCount $.MaxDomainHits}}%"></div>
-                                    </div>
-                                </div>
-                                <div class="w-16 text-right text-sm">{{.OtherCount}}</div>
-                            </div>
-                            {{end}}
-                        </div>
-                    </details>
-                    {{else}}
-                    <a href="/domain?d={{.Domain}}" class="flex items-center hover:bg-blue-50 rounded p-1 -ml-1">
-                        <div class="w-6 mr-2"></div>
-                        <div class="w-40 truncate text-sm text-gray-600 hover:text-blue-600">{{.Domain}}</div>
-                        <div class="flex-1 mx-4">
-                            <div class="bg-gray-200 rounded-full h-4">
-                                <div class="bg-blue-500 rounded-full h-4 bar" style="width: {{percentage .TotalCount $.MaxDomainHits}}%"></div>
-                            </div>
-                        </div>
-                        <div class="w-16 text-right text-sm text-gray-600">{{.TotalCount}}</div>
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+    <!-- ドメイン別統計（パス階層表示） -->
+    <section class="card min-w-0">
+        <h2 class="card-title mb-4">ドメイン別訪問数（Top 10）</h2>
+        <div class="space-y-2">
+            {{range $d := .DomainPathStats}}
+            {{if .HasPaths}}
+            <details class="group">
+                <summary class="flex cursor-pointer list-none items-center rounded p-1 hover:bg-gray-50 dark:hover:bg-gray-700">
+                    <svg class="mr-2 h-4 w-4 flex-shrink-0 text-gray-400 transition-transform group-open:rotate-90" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M9 5l7 7-7 7"></path>
+                    </svg>
+                    <a href="/domain?d={{.Domain}}{{if $.Period}}&amp;period={{$.Period}}{{end}}" class="w-28 truncate py-1 text-sm font-medium text-gray-700 hover:text-blue-600 sm:w-40 dark:text-gray-200 dark:hover:text-blue-400" title="{{.Domain}}">{{.Domain}}</a>
+                    <div class="mx-2 h-4 flex-1 sm:mx-4">{{template "bar" (bar .TotalCount $.MaxDomainHits "fill-blue-500")}}</div>
+                    <div class="w-14 text-right text-sm font-medium text-gray-700 dark:text-gray-200">{{.TotalCount}}</div>
+                </summary>
+                <div class="ml-3 mt-1 space-y-1 border-l-2 border-gray-200 pl-3 dark:border-gray-700">
+                    {{range .Paths}}
+                    <a href="/history?search={{$d.Domain}}{{.Path}}{{if $.Period}}&amp;period={{$.Period}}{{end}}" class="flex items-center rounded p-1 text-gray-600 hover:bg-blue-50 hover:text-blue-600 dark:text-gray-300 dark:hover:bg-gray-700 dark:hover:text-blue-400">
+                        <div class="w-28 truncate py-1 text-sm sm:w-40" title="{{.Path}}">{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}}</div>
+                        <div class="mx-2 h-3 flex-1 sm:mx-4">{{template "bar" (bar .VisitCount $.MaxDomainHits "fill-blue-400")}}</div>
+                        <div class="w-14 text-right text-sm">{{.VisitCount}}</div>
                     </a>
                     {{end}}
-                    {{end}}
-                </div>
-            </div>
-        </div>
-
-        <!-- 最近の訪問履歴 -->
-        <div class="bg-white shadow rounded-lg">
-            <div class="px-4 py-5 sm:p-6">
-                <div class="flex justify-between items-center mb-4">
-                    <h3 class="text-lg leading-6 font-medium text-gray-900">最近の訪問履歴</h3>
-                    <a href="/history" class="text-sm text-blue-600 hover:text-blue-800">すべて見る →</a>
-                </div>
-                <div class="space-y-4">
-                    {{range .RecentVisits}}
-                    <div class="border-b border-gray-200 pb-3 last:border-0 last:pb-0">
-                        <div class="flex justify-between items-start">
-                            <div class="flex-1 min-w-0">
-                                <p class="text-sm font-medium text-gray-900 truncate">
-                                    {{if .Title}}{{truncate .Title 50}}{{else}}(タイトルなし){{end}}
-                                </p>
-                                <p class="text-sm text-gray-500 truncate">{{.Domain}}</p>
-                            </div>
-                            <div class="ml-4 flex-shrink-0">
-                                <p class="text-xs text-gray-400">{{formatTime .VisitTime}}</p>
-                            </div>
-                        </div>
+                    {{if gt .OtherCount 0}}
+                    <div class="flex items-center p-1 text-gray-500 dark:text-gray-400">
+                        <div class="w-28 truncate py-1 text-sm sm:w-40">その他</div>
+                        <div class="mx-2 h-3 flex-1 sm:mx-4">{{template "bar" (bar .OtherCount $.MaxDomainHits "fill-gray-400")}}</div>
+                        <div class="w-14 text-right text-sm">{{.OtherCount}}</div>
                     </div>
                     {{end}}
                 </div>
-            </div>
+            </details>
+            {{else}}
+            <a href="/domain?d={{.Domain}}{{if $.Period}}&amp;period={{$.Period}}{{end}}" class="flex items-center rounded p-1 text-gray-700 hover:bg-blue-50 hover:text-blue-600 dark:text-gray-200 dark:hover:bg-gray-700 dark:hover:text-blue-400">
+                <div class="mr-2 w-4 flex-shrink-0"></div>
+                <div class="w-28 truncate py-1 text-sm font-medium sm:w-40" title="{{.Domain}}">{{.Domain}}</div>
+                <div class="mx-2 h-4 flex-1 sm:mx-4">{{template "bar" (bar .TotalCount $.MaxDomainHits "fill-blue-500")}}</div>
+                <div class="w-14 text-right text-sm font-medium">{{.TotalCount}}</div>
+            </a>
+            {{end}}
+            {{else}}
+            <p class="text-sm text-gray-500 dark:text-gray-400">この期間の訪問はありません</p>
+            {{end}}
         </div>
-    </div>
-</div>
-    </main>
+    </section>
 
-    {{template "footer"}}
-</body>
-</html>
+    <!-- 最近の訪問履歴 -->
+    <section class="card min-w-0">
+        <div class="flex justify-between items-center mb-4">
+            <h2 class="card-title">最近の訪問履歴</h2>
+            <a href="/history{{if .Period}}?period={{.Period}}{{end}}" class="link text-sm">すべて見る →</a>
+        </div>
+        <div class="space-y-4">
+            {{range .RecentVisits}}
+            <div class="flex items-start justify-between gap-4 border-b border-gray-200 pb-3 last:border-0 last:pb-0 dark:border-gray-700">
+                <div class="min-w-0 flex-1">
+                    <p class="truncate text-sm font-medium text-gray-900 dark:text-gray-100">{{if .Title}}{{.Title}}{{else}}(タイトルなし){{end}}</p>
+                    <p class="truncate text-sm text-gray-500 dark:text-gray-400">{{.Domain}}</p>
+                </div>
+                <time class="flex-shrink-0 text-xs text-gray-500 dark:text-gray-400">{{formatTime .VisitTime}}</time>
+            </div>
+            {{else}}
+            <p class="text-sm text-gray-500 dark:text-gray-400">この期間の訪問はありません</p>
+            {{end}}
+        </div>
+    </section>
+</div>
+{{template "foot" .}}
 {{end}}

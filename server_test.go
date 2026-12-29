@@ -30,7 +30,7 @@ func TestWebServerHostCheck(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			server, err := NewWebServer(&historySource{db: db, name: "Safari"}, tt.listenHost, DefaultWebPort)
+			server, err := NewWebServer(&historySource{db: db, name: "Safari"}, Config{Host: tt.listenHost, Port: DefaultWebPort})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -56,7 +56,7 @@ func TestWebServerChrome(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = source.Close() }()
-	server, err := NewWebServer(source, DefaultWebHost, DefaultWebPort)
+	server, err := NewWebServer(source, Config{Host: DefaultWebHost, Port: DefaultWebPort})
 	if err != nil {
 		t.Fatal(err)
 	}

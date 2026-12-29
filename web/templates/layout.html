@@ -1,32 +1,90 @@
+{{define "head"}}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{.Title}} - {{browserName}}履歴分析</title>
+    <link rel="icon" href="/static/favicon.ico" sizes="32x32">
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/theme.js"></script>
+    <script src="/static/app.js" defer></script>
+</head>
+<body class="bg-gray-100 min-h-screen dark:bg-gray-900">
+    <div class="loading-bar" role="presentation"></div>
+    {{template "nav" .}}
+    <main class="max-w-7xl mx-auto px-4 py-6 sm:px-6 sm:py-12 lg:px-8">
+{{end}}
+
 {{define "nav"}}
-<nav class="bg-white shadow-sm">
+<nav class="bg-white shadow-sm dark:bg-gray-800">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="flex justify-between h-16">
-            <div class="flex">
-                <div class="flex-shrink-0 flex items-center">
-                    <a href="/" class="text-xl font-bold text-gray-800">{{browserName}}履歴分析</a>
-                </div>
-                <div class="hidden sm:ml-6 sm:flex sm:space-x-8">
-                    <a href="/" class="border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium">
-                        ダッシュボード
-                    </a>
-                    <a href="/history" class="border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium">
-                        履歴一覧
-                    </a>
-                    <a href="/stats" class="border-transparent text-gray-500 hover:border-gray-300 hover:text-gray-700 inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium">
-                        統計
-                    </a>
-                </div>
+        <div class="flex flex-wrap items-center justify-between sm:flex-nowrap sm:justify-start">
+            <a href="/{{if .Period}}?period={{.Period}}{{end}}" class="flex h-16 items-center text-xl font-bold text-gray-800 dark:text-gray-100">{{browserName}}履歴分析</a>
+            <div class="flex items-center sm:order-last sm:ml-auto">
+                <button type="button" data-shortcut-help class="icon-btn hidden sm:inline-flex" aria-label="キーボードショートカット" title="キーボードショートカット (?)">
+                    <span class="text-lg font-medium" aria-hidden="true">?</span>
+                </button>
+                <button type="button" data-theme-toggle class="icon-btn" aria-label="ダークモードを切り替え" title="ダークモードを切り替え">
+                    <svg class="h-6 w-6 dark:hidden" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path>
+                    </svg>
+                    <svg class="hidden h-6 w-6 dark:block" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>
+                    </svg>
+                </button>
+                <button type="button" data-menu-toggle class="icon-btn sm:hidden" aria-label="メニュー" aria-expanded="false" aria-controls="menu">
+                    <svg class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M4 6h16M4 12h16M4 18h16"></path>
+                    </svg>
+                </button>
+            </div>
+            <div id="menu" class="hidden w-full pb-3 sm:ml-6 sm:flex sm:h-16 sm:w-auto sm:space-x-6 sm:pb-0">
+                <a href="/{{if .Period}}?period={{.Period}}{{end}}" class="nav-link" {{if eq .Active "dashboard"}}aria-current="page"{{end}}>ダッシュボード</a>
+                <a href="/history{{if .Period}}?period={{.Period}}{{end}}" class="nav-link" {{if eq .Active "history"}}aria-current="page"{{end}}>履歴一覧</a>
+                <a href="/stats{{if .Period}}?period={{.Period}}{{end}}" class="nav-link" {{if eq .Active "stats"}}aria-current="page"{{end}}>統計</a>
             </div>
         </div>
     </div>
 </nav>
 {{end}}
 
-{{define "footer"}}
-<footer class="bg-white border-t mt-8">
-    <div class="max-w-7xl mx-auto py-4 px-4 sm:px-6 lg:px-8">
-        <p class="text-center text-gray-500 text-sm">hist - {{browserName}}履歴分析ツール</p>
-    </div>
-</footer>
+{{define "bar"}}
+<svg class="block h-full w-full" aria-hidden="true">
+    <rect width="100%" height="100%" rx="6" class="fill-gray-200 dark:fill-gray-700"></rect>
+    <rect width="{{.Percent}}%" height="100%" rx="6" class="{{.Color}}"></rect>
+</svg>
+{{end}}
+
+{{define "domain-options"}}
+<option value="">すべて</option>
+{{if and .Domain (not (contains .Domains .Domain))}}<option value="{{.Domain}}" selected>{{.Domain}}</option>{{end}}
+{{range .Domains}}
+<option value="{{.}}" {{if eq . $.Domain}}selected{{end}}>{{.}}</option>
+{{end}}
+{{end}}
+
+{{define "foot"}}
+    </main>
+    <footer class="bg-white border-t mt-8 dark:bg-gray-800 dark:border-gray-700">
+        <p class="max-w-7xl mx-auto py-4 px-4 text-center text-sm text-gray-500 dark:text-gray-400">hist - {{browserName}}履歴分析ツール</p>
+    </footer>
+
+    <dialog id="shortcuts" class="dialog max-w-md" aria-labelledby="shortcuts-title">
+        <div class="flex items-center justify-between mb-4">
+            <h2 id="shortcuts-title" class="card-title">キーボードショートカット</h2>
+            <form method="dialog"><button class="btn">閉じる</button></form>
+        </div>
+        <dl class="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
+            <dt><kbd class="kbd">/</kbd></dt><dd>履歴を検索</dd>
+            <dt><kbd class="kbd">d</kbd></dt><dd>ダッシュボードを開く</dd>
+            <dt><kbd class="kbd">h</kbd></dt><dd>履歴一覧を開く</dd>
+            <dt><kbd class="kbd">s</kbd></dt><dd>統計を開く</dd>
+            <dt><kbd class="kbd">←</kbd> <kbd class="kbd">→</kbd></dt><dd>履歴一覧の前後のページ</dd>
+            <dt><kbd class="kbd">?</kbd></dt><dd>この一覧を表示</dd>
+            <dt><kbd class="kbd">Esc</kbd></dt><dd>開いている画面を閉じる</dd>
+        </dl>
+    </dialog>
+</body>
+</html>
 {{end}}

@@ -1,4 +1,4 @@
-.PHONY: build run clean test fmt lint quality help install uninstall serve interactive
+.PHONY: build run clean test fmt lint quality help install uninstall serve interactive css
 
 # バイナリ名
 BINARY := hist
@@ -34,6 +34,11 @@ install: build
 uninstall:
 	rm -f $(PREFIX)/$(BINARY)
 	@echo "$(BINARY) を $(PREFIX) から削除しました"
+
+# Web画面のCSSを作り直す（Node.jsが必要。テンプレートのクラスを変えたときに実行）
+TAILWIND_VERSION := 3.4.19
+css:
+	npx --yes tailwindcss@$(TAILWIND_VERSION) -c web/assets/tailwind.config.js -i web/assets/style.css -o web/static/style.css --minify
 
 # クリーンアップ
 clean:
@@ -73,6 +78,7 @@ help:
 	@echo "  run           - ビルドして実行（CLI）"
 	@echo "  serve         - Webサーバーモードで実行"
 	@echo "  interactive   - インタラクティブモードで実行"
+	@echo "  css           - Web画面のCSSを作り直す（Node.jsが必要）"
 	@echo "  install       - $(PREFIX) にインストール"
 	@echo "  uninstall     - $(PREFIX) から削除"
 	@echo "  clean         - バイナリを削除"
