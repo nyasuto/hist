@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +21,11 @@ const (
 	DefaultChromeProfile = "Default"
 
 	chromeHistoryFile = "History"
+	journalSuffix     = "-journal"
+
+	// snapshotDirPrefix は履歴DBのコピーを置く一時フォルダの名前の先頭
+	snapshotDirPrefix = "hist-chrome-"
+	staleSnapshotAge  = 10 * time.Minute
 
 	// chromeEpochOffsetMicros は1601年1月1日から1970年1月1日までのマイクロ秒
 	chromeEpochOffsetMicros = 11644473600 * 1_000_000
@@ -84,6 +90,7 @@ func listChromeProfiles(userData string) []string {
 type fileState struct {
 	modTime     time.Time
 	size        int64
+	journalTime time.Time
 	journalSize int64
 }
 
@@ -94,9 +101,12 @@ func readFileState(path string) (fileState, error) {
 		return fileState{}, err
 	}
 	state := fileState{modTime: info.ModTime(), size: info.Size()}
-	journal, err := os.Stat(path + "-journal")
+	journal, err := os.Stat(path + journalSuffix)
 	if err == nil {
-		state.journalSize = journal.Size()
+		// 空のジャーナルは書き込み中ではないことを表す
+		if journal.Size() > 0 {
+			state.journalSize, state.journalTime = journal.Size(), journal.ModTime()
+		}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return fileState{}, err
 	}
@@ -105,10 +115,12 @@ func readFileState(path string) (fileState, error) {
 
 // snapshotChromeHistory は履歴DBを一時フォルダにコピーし、コピーのパスと後片付けの関数を返す
 //
-// Chromeは起動中DBをロックしているため、直接は開けない。単純なコピーでは書き込みと重なると
-// 壊れるので、コピーの前後でファイルが変わらず、書き込み途中でもないときだけ採用する。
+// Chromeは起動中DBをロックしているため、直接は開けない。また、多くの時間は書き込みの途中にある。
+// そこで、本体と、書き込み前の内容を控えたジャーナルを一緒にコピーし、コピー側でSQLiteに
+// 書き込み前の状態へ戻させる。コピーの前後でどちらかが変わっていたら、やり直す。
 func snapshotChromeHistory(src string, attempts int, interval time.Duration) (string, func(), error) {
-	dir, err := os.MkdirTemp("", "hist-chrome-") // 0700で作られる
+	removeStaleSnapshots()
+	dir, err := os.MkdirTemp("", snapshotDirPrefix) // 0700で作られる
 	if err != nil {
 		return "", nil, fmt.Errorf("一時フォルダの作成に失敗: %w", err)
 	}
@@ -125,6 +137,10 @@ func snapshotChromeHistory(src string, attempts int, interval time.Duration) (st
 			return "", nil, fmt.Errorf("履歴（Chrome）のコピーに失敗: %w", err)
 		}
 		if ok {
+			if err := recoverSnapshot(dst); err != nil {
+				cleanup()
+				return "", nil, fmt.Errorf("履歴（Chrome）のコピーを開けませんでした: %w", err)
+			}
 			return dst, cleanup, nil
 		}
 	}
@@ -138,17 +154,50 @@ func copyIfUnchanged(src, dst string, copyFn func(src, dst string) error) (bool,
 	if err != nil {
 		return false, err
 	}
-	if before.journalSize > 0 {
-		return false, nil
+	if err := os.Remove(dst + journalSuffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, err // 前回のコピーのジャーナルを混ぜない
 	}
 	if err := copyFn(src, dst); err != nil {
 		return false, err
+	}
+	if before.journalSize > 0 {
+		if err := copyFn(src+journalSuffix, dst+journalSuffix); errors.Is(err, fs.ErrNotExist) {
+			return false, nil // コピー中に書き込みが終わった
+		} else if err != nil {
+			return false, err
+		}
 	}
 	after, err := readFileState(src)
 	if err != nil {
 		return false, err
 	}
 	return before == after, nil
+}
+
+// recoverSnapshot はコピーに書き込み途中の内容があれば、書き込み前の状態に戻す
+// SQLiteは、ジャーナルが残っているDBを書き込み用に開いて読むと、自動で元に戻す
+func recoverSnapshot(path string) error {
+	db, err := sql.Open(SQLiteDriver, sqliteURI(path, url.Values{"mode": {"rw"}}))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	var tables int
+	return db.QueryRow("SELECT COUNT(*) FROM sqlite_master").Scan(&tables)
+}
+
+// removeStaleSnapshots は、以前に途中で止められたhistが残したコピーを消す
+func removeStaleSnapshots() {
+	dirs, err := filepath.Glob(filepath.Join(os.TempDir(), snapshotDirPrefix+"*"))
+	if err != nil {
+		return
+	}
+	for _, dir := range dirs {
+		// 動作中のほかのhistのコピーは消さない
+		if info, err := os.Lstat(dir); err == nil && info.IsDir() && time.Since(info.ModTime()) > staleSnapshotAge {
+			_ = os.RemoveAll(dir)
+		}
+	}
 }
 
 // copyFile はファイルを本人だけが読める権限でコピーする

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
 	"errors"
 	"os"
@@ -112,30 +113,80 @@ func TestSnapshotChromeHistory(t *testing.T) {
 	cleanup()
 	assertNoSnapshotLeft(t, tmp)
 
-	t.Run("書き込み中なら待って読む", func(t *testing.T) {
-		journal := src + "-journal"
-		if err := os.WriteFile(journal, []byte("writing"), 0600); err != nil {
+	t.Run("途中で止められたときのコピーを片付ける", func(t *testing.T) {
+		stale, active := filepath.Join(tmp, snapshotDirPrefix+"old"), filepath.Join(tmp, snapshotDirPrefix+"new")
+		for _, dir := range []string{stale, active} {
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		old := time.Now().Add(-2 * staleSnapshotAge)
+		if err := os.Chtimes(stale, old, old); err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := snapshotChromeHistory(src, 3, time.Millisecond); !errors.Is(err, errChromeBusy) {
-			t.Fatalf("err = %v, want errChromeBusy", err)
-		}
-		assertNoSnapshotLeft(t, tmp)
-
-		done := make(chan error, 1)
-		go func() {
-			time.Sleep(20 * time.Millisecond)
-			done <- os.Truncate(journal, 0)
-		}()
-		_, cleanup, err := snapshotChromeHistory(src, 500, 5*time.Millisecond)
+		_, cleanup, err := snapshotChromeHistory(src, 1, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		cleanup()
-		if err := <-done; err != nil {
-			t.Fatal(err)
+		if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
+			t.Error("古いコピーが残っている")
+		}
+		if _, err := os.Stat(active); err != nil {
+			t.Error("動作中かもしれないコピーを消している")
 		}
 	})
+}
+
+// TestImportDuringTransaction はChromeの書き込みの途中でも、確定した履歴だけを読めることのテスト
+func TestImportDuringTransaction(t *testing.T) {
+	now := time.Now()
+	src := setupChromeHome(t, chromeVisit{url: "https://example.com/", title: "確定済み", at: now, transition: chromeLink})
+
+	// Chromeと同じくDBをロックしたまま、確定していない変更をファイルに書き出させる
+	chrome, err := sql.Open(SQLiteDriver, sqliteURI(src, map[string][]string{
+		"_locking_mode": {"EXCLUSIVE"}, "_journal_mode": {"TRUNCATE"}, "_cache_size": {"5"},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = chrome.Close() }()
+	before, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := chrome.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(`UPDATE urls SET title = '未確定';
+		WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
+		INSERT INTO visits (url, visit_time, transition) SELECT 1, ? + i, ? FROM n`, chromeTimestamp(now), chromeLink); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := readFileState(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(before, after) || state.journalSize == 0 {
+		t.Fatal("書き込みの途中の状態を作れていない")
+	}
+
+	path, added := importForTest(t)
+	if visits := archivedVisits(t, path, SearchFilter{}); added != 1 || len(visits) != 1 || visits[0].Title != "確定済み" {
+		t.Errorf("書き込み中の取り込み: %d件 %+v", added, visits)
+	}
+
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if _, added := importForTest(t); added != 2000 {
+		t.Errorf("確定後に増えた数 = %d, want 2000", added)
+	}
 }
 
 // TestCopyIfUnchanged はコピー中に書き込みがあったコピーを採用しないことのテスト
@@ -152,7 +203,7 @@ func TestCopyIfUnchanged(t *testing.T) {
 		}, false},
 		{"サイズが変わる", func(src string) error { return os.Truncate(src, 1) }, false},
 		{"書き込みの開始", func(src string) error {
-			return os.WriteFile(src+"-journal", []byte("writing"), 0600)
+			return os.WriteFile(src+journalSuffix, []byte("writing"), 0600)
 		}, false},
 	}
 	for _, tt := range tests {
@@ -162,9 +213,12 @@ func TestCopyIfUnchanged(t *testing.T) {
 			if err := os.WriteFile(src, []byte("history"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			got, err := copyIfUnchanged(src, dst, func(src, dst string) error {
-				if err := copyFile(src, dst); err != nil {
+			got, err := copyIfUnchanged(src, dst, func(from, to string) error {
+				if err := copyFile(from, to); err != nil {
 					return err
+				}
+				if from != src {
+					return nil
 				}
 				return tt.during(src)
 			})
@@ -203,4 +257,50 @@ func openRawForTest(t *testing.T, path string) *sql.DB {
 		t.Fatal(err)
 	}
 	return db
+}
+
+func TestCopyIfUnchangedWithJournal(t *testing.T) {
+	setup := func(t *testing.T) (src, dst string) {
+		dir := t.TempDir()
+		src, dst = filepath.Join(dir, "src"), filepath.Join(dir, "dst")
+		for name, content := range map[string]string{src: "history", src + journalSuffix: "journal"} {
+			if err := os.WriteFile(name, []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return src, dst
+	}
+	for name, tt := range map[string]struct {
+		during func(journal string) error
+		want   bool
+	}{
+		"変化なし": {func(string) error { return nil }, true},
+		"追記":   {func(journal string) error { return os.WriteFile(journal, []byte("journal more"), 0600) }, false},
+		"確定":   {func(journal string) error { return os.Truncate(journal, 0) }, false},
+		"削除":   {os.Remove, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src, dst := setup(t)
+			got, err := copyIfUnchanged(src, dst, func(from, to string) error {
+				if err := copyFile(from, to); err != nil {
+					return err
+				}
+				if from != src {
+					return nil
+				}
+				return tt.during(src + journalSuffix)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tt.want {
+				t.Errorf("採用 = %v, want %v", got, tt.want)
+			}
+			if tt.want {
+				if data, err := os.ReadFile(dst + journalSuffix); err != nil || string(data) != "journal" {
+					t.Errorf("ジャーナルのコピー = %q, %v", data, err)
+				}
+			}
+		})
+	}
 }
