@@ -102,6 +102,9 @@ type Config struct {
 	ShowDaily    bool
 	ShowTopPages bool
 
+	// ふりかえりレポートの種類（week、month）。空なら出力しない
+	Report string
+
 	// フィルタ
 	Filter SearchFilter
 
@@ -868,6 +871,7 @@ func parseFlags() Config {
 	showHourly := flag.Bool("hourly", false, "時間帯別統計を表示")
 	showDaily := flag.Bool("daily", false, "日別統計を表示")
 	showTopPages := flag.Bool("top-pages", false, "よく見るページのランキングを表示")
+	report := flag.String("report", "", "ふりかえりレポートをMarkdownで出力（week または month）")
 	showAll := flag.Bool("all", false, "全ての分析結果を表示")
 
 	// 検索・フィルタオプション
@@ -942,6 +946,18 @@ func parseFlags() Config {
 	filter.From = from
 	filter.To = to
 
+	if *report != "" {
+		if _, ok := reportKinds[*report]; !ok {
+			exitWithError("エラー: -report には week または month を指定してください: %q\n", *report)
+		}
+		if !from.IsZero() {
+			exitWithError("エラー: -report の期間は、最終日を -to で指定してください\n")
+		}
+		if *jsonOutput || *csvOutput || *tsvOutput {
+			exitWithError("エラー: -report はMarkdownだけに対応しています\n")
+		}
+	}
+
 	// 期間の指定があり -days の指定がなければ、日別統計もその期間全体を対象にする
 	if !from.IsZero() && !isFlagSet("days") {
 		*days = daysCovering(from, now)
@@ -986,6 +1002,7 @@ func parseFlags() Config {
 		ShowHourly:   hourly,
 		ShowDaily:    daily,
 		ShowTopPages: topPages,
+		Report:       *report,
 		Filter:       filter,
 		JSONOutput:   *jsonOutput,
 		CSVOutput:    *csvOutput,
@@ -1024,6 +1041,10 @@ func runInteractiveOrWebMode(db *sql.DB, config Config) error {
 
 // runCLIMode はCLIモードで分析を実行する
 func runCLIMode(db *sql.DB, config Config) error {
+	if config.Report != "" {
+		return runReport(db, config)
+	}
+
 	var result AnalysisResult
 	var err error
 
