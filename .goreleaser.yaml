@@ -21,7 +21,7 @@ builds:
       - -X main.date={{.Date}}
 
 archives:
-  - format: tar.gz
+  - formats: [tar.gz]
     name_template: "{{ .ProjectName }}-{{ .Os }}-{{ .Arch }}"
 
 checksum:
@@ -35,17 +35,24 @@ changelog:
       - '^test:'
       - '^chore:'
 
-brews:
+homebrew_casks:
   - name: hist
     repository:
       owner: nyasuto
       name: homebrew-tap
       token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
-    directory: Formula
+    directory: Casks
     homepage: "https://github.com/nyasuto/hist"
     description: "Safari history analysis CLI tool for macOS"
-    license: "MIT"
-    test: |
-      system "#{bin}/hist", "--help"
-    install: |
-      bin.install "hist"
+    # v1.0.0-rc1 のような試験版はtapに載せない
+    skip_upload: auto
+    hooks:
+      post:
+        # Appleの署名と公証をしていないため、隔離属性を外さないとmacOSに起動を止められる
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/hist"]
+          end
+    zap:
+      trash:
+        - "~/.config/hist"
