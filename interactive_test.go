@@ -1,6 +1,9 @@
 package main
 
 import (
+	"database/sql"
+	"fmt"
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -287,7 +290,7 @@ func TestWindowSizeMsg(t *testing.T) {
 
 	m := newInteractiveModel(db)
 
-	newModel, cmd := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	newModel, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m = newModel.(interactiveModel)
 
 	if m.windowWidth != 100 {
@@ -296,13 +299,10 @@ func TestWindowSizeMsg(t *testing.T) {
 	if m.windowHeight != 30 {
 		t.Errorf("windowHeight = %d, want 30", m.windowHeight)
 	}
-	// pageSizeはウィンドウサイズに応じて調整される
-	expectedPageSize := 30 - 10 // height - 10
+	// pageSizeはウィンドウサイズに応じて調整される（1件につき2行）
+	expectedPageSize := (30 - 10) / 2
 	if m.pageSize != expectedPageSize {
 		t.Errorf("pageSize = %d, want %d", m.pageSize, expectedPageSize)
-	}
-	if cmd == nil {
-		t.Error("WindowSizeMsgでloadVisitsが呼ばれていない")
 	}
 }
 
@@ -330,5 +330,146 @@ func TestInteractiveModelSearchInputJapanese(t *testing.T) {
 		if !m.searchMode {
 			t.Fatalf("%s: 検索モードを抜けてしまった", s.name)
 		}
+	}
+}
+
+// insertManyVisits は n 件の訪問を新しい順に "page 0", "page 1", ... となるように挿入する
+func insertManyVisits(t *testing.T, db *sql.DB, n int) {
+	t.Helper()
+	if _, err := db.Exec(`
+		WITH RECURSIVE seq(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM seq WHERE i < ? - 1)
+		INSERT INTO history_items (id, url, domain_expansion) SELECT i + 1, 'https://example.com/' || i, 'example' FROM seq;
+	`, n); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO history_visits (history_item, visit_time, title)
+		SELECT id, 1000000 - id, 'page ' || (id - 1) FROM history_items
+	`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// updateAll はメッセージを処理し、返されたコマンドの結果も続けて処理する
+func updateAll(t *testing.T, m interactiveModel, msg tea.Msg) interactiveModel {
+	t.Helper()
+	for msg != nil {
+		newModel, cmd := m.Update(msg)
+		m = newModel.(interactiveModel)
+		if m.err != nil {
+			t.Fatal(m.err)
+		}
+		msg = nil
+		if cmd != nil {
+			msg = cmd()
+		}
+	}
+	return m
+}
+
+// TestInteractiveModelScroll は最後の履歴まで進めて、常に画面に収まることのテスト
+func TestInteractiveModelScroll(t *testing.T) {
+	db := setupTestDB(t)
+	defer func() { _ = db.Close() }()
+	total := InteractiveLoadSize*2 + 50
+	insertManyVisits(t, db, total)
+
+	const height = 30
+	m := newInteractiveModel(db)
+	m = updateAll(t, m, tea.WindowSizeMsg{Width: 80, Height: height})
+	m = updateAll(t, m, m.Init()())
+
+	check := func() {
+		t.Helper()
+		view := m.View()
+		if lines := strings.Count(view, "\n") + 1; lines > height {
+			t.Fatalf("cursor=%d: %d行を描画していて、高さ%d行に収まらない", m.cursor, lines, height)
+		}
+		if want := fmt.Sprintf("page %d", m.cursor); !strings.Contains(view, want) {
+			t.Fatalf("カーソル行 %q が画面にない", want)
+		}
+	}
+
+	check()
+	for i := 1; i < total; i++ {
+		m = updateAll(t, m, tea.KeyMsg{Type: tea.KeyDown})
+		if m.cursor != i {
+			t.Fatalf("cursor = %d, want %d", m.cursor, i)
+		}
+		check()
+	}
+	if len(m.visits) != total {
+		t.Errorf("読み込み件数 = %d, want %d", len(m.visits), total)
+	}
+
+	m = updateAll(t, m, tea.KeyMsg{Type: tea.KeyDown})
+	if m.cursor != total-1 {
+		t.Errorf("最後より先に進んでしまう: cursor = %d", m.cursor)
+	}
+
+	m = updateAll(t, m, tea.KeyMsg{Type: tea.KeyPgUp})
+	if want := total - 1 - m.pageSize; m.cursor != want {
+		t.Errorf("PgUp後のcursor = %d, want %d", m.cursor, want)
+	}
+	check()
+
+	// 検索中の表示が増えても収まる
+	m.searchMode = true
+	check()
+}
+
+// TestInteractiveModelSmallWindow は狭い画面でも落ちないことのテスト
+func TestInteractiveModelSmallWindow(t *testing.T) {
+	db := setupTestDB(t)
+	defer func() { _ = db.Close() }()
+	insertManyVisits(t, db, 5)
+
+	for _, width := range []int{0, 1, 21, 22, 40} {
+		for _, height := range []int{0, 5, 12} {
+			m := updateAll(t, newInteractiveModel(db), tea.WindowSizeMsg{Width: width, Height: height})
+			m = updateAll(t, m, m.Init()())
+			m = updateAll(t, m, tea.KeyMsg{Type: tea.KeyDown})
+			if !strings.Contains(m.View(), "page 1") {
+				t.Errorf("幅%d、高さ%d: カーソル行が画面にない", width, height)
+			}
+		}
+	}
+}
+
+// TestInteractiveModelFilter はCLIで指定した条件が一覧と件数に効くことのテスト
+func TestInteractiveModelFilter(t *testing.T) {
+	db := setupTestDB(t)
+	defer func() { _ = db.Close() }()
+	insertTestData(t, db)
+
+	m := newInteractiveModel(db)
+	m.filter = SearchFilter{IgnoreDomains: []string{"youtube.com"}, Keyword: "GitHub"}
+	m = updateAll(t, m, m.Init()())
+	if len(m.visits) != 2 || m.totalVisits != 2 {
+		t.Errorf("件数 = %d, 総訪問数 = %d, want 2, 2", len(m.visits), m.totalVisits)
+	}
+
+	// キーワードだけを消し、イグノアリストは残す
+	m = updateAll(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+	if len(m.visits) != 3 || m.totalVisits != 3 {
+		t.Errorf("Esc後の件数 = %d, 総訪問数 = %d, want 3, 3", len(m.visits), m.totalVisits)
+	}
+}
+
+// TestInteractiveModelStaleLoad は検索条件を変える前の読み込み結果を捨てることのテスト
+func TestInteractiveModelStaleLoad(t *testing.T) {
+	db := setupTestDB(t)
+	defer func() { _ = db.Close() }()
+	insertTestData(t, db)
+
+	m := newInteractiveModel(db)
+	stale := m.Init()()
+
+	m.searchMode = true
+	m.searchInput = "GitHub"
+	m = updateAll(t, m, tea.KeyMsg{Type: tea.KeyEnter})
+	m = updateAll(t, m, stale)
+	if len(m.visits) != 2 {
+		t.Errorf("件数 = %d, want 2", len(m.visits))
 	}
 }

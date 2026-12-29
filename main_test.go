@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -219,14 +220,54 @@ func TestGetDomainStats(t *testing.T) {
 		t.Fatalf("getDomainStats失敗: %v", err)
 	}
 
-	// URLから抽出したドメイン: github.com, youtube.com, google.com, example.com
-	if len(stats) != 4 {
-		t.Errorf("getDomainStats() returned %d items, want 4", len(stats))
+	// history_visits の件数を訪問数順に数える（訪問記録のない example.com は含まない）
+	want := []DomainStats{{"github.com", 2}, {"youtube.com", 2}, {"google.com", 1}}
+	if !slices.Equal(stats, want) {
+		t.Errorf("getDomainStats() = %v, want %v", stats, want)
+	}
+}
+
+// TestGetDomainStatsWithFilter は検索条件がドメイン統計に反映され、総訪問数と一致することのテスト
+func TestGetDomainStatsWithFilter(t *testing.T) {
+	db := setupTestDB(t)
+	defer func() { _ = db.Close() }()
+	insertTestData(t, db)
+
+	day2 := time.Date(2025, 1, 2, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name   string
+		filter SearchFilter
+		want   []DomainStats
+	}{
+		{"キーワード", SearchFilter{Keyword: "Music"}, []DomainStats{{"youtube.com", 1}}},
+		{"ドメイン", SearchFilter{Domain: "github.com"}, []DomainStats{{"github.com", 2}}},
+		{"期間", SearchFilter{From: day2, To: day2}, []DomainStats{{"github.com", 1}, {"youtube.com", 1}}},
+		{"組み合わせ", SearchFilter{From: day2, IgnoreDomains: []string{"youtube"}}, []DomainStats{{"github.com", 1}}},
+		{"該当なし", SearchFilter{Keyword: "zzz"}, nil},
 	}
 
-	// 訪問数順にソートされているか（youtube.com: 25）
-	if stats[0].Domain != "youtube.com" || stats[0].VisitCount != 25 {
-		t.Errorf("最多訪問ドメインが期待と異なる: got %s (%d)", stats[0].Domain, stats[0].VisitCount)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stats, err := getDomainStats(db, 10, tt.filter)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(stats, tt.want) {
+				t.Errorf("getDomainStats() = %v, want %v", stats, tt.want)
+			}
+
+			sum := 0
+			for _, s := range stats {
+				sum += s.VisitCount
+			}
+			total, err := getFilteredVisitCount(db, tt.filter)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if total != sum {
+				t.Errorf("総訪問数 = %d, ドメイン統計の合計 = %d", total, sum)
+			}
+		})
 	}
 }
 
@@ -243,9 +284,9 @@ func TestGetDomainStatsWithIgnoreList(t *testing.T) {
 		t.Fatalf("getDomainStats失敗: %v", err)
 	}
 
-	// youtube.comが除外されているので3件（github.com, google.com, example.com）
-	if len(stats) != 3 {
-		t.Errorf("getDomainStats() with ignore list returned %d items, want 3", len(stats))
+	// youtube.comが除外されているので2件（github.com, google.com）
+	if len(stats) != 2 {
+		t.Errorf("getDomainStats() with ignore list returned %d items, want 2", len(stats))
 	}
 
 	// youtube.comが含まれていないか確認
