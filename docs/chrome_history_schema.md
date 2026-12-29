@@ -104,4 +104,4 @@ Mac の実際の Chrome では、起動中に本体だけを10回コピーして
 
 ## 保存期間
 
-Mac の実データでは、一番古い訪問が91日前だった。それより前の履歴は Chrome から消えるため、長く残すには別の場所に取り込む必要がある。
+Mac の実データでは、一番古い訪問が91日前だった。それより前の履歴は Chrome から消えるため、hist は `~/Library/Application Support/hist/history.db` に取り込んで残す（定義は `archive.go` の `archiveSchema`）。

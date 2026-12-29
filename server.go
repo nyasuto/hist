@@ -55,6 +55,7 @@ var templateFuncs = template.FuncMap{
 // WebServer はWebサーバーの構造体
 type WebServer struct {
 	db            *sql.DB
+	source        *historySource
 	templates     *template.Template
 	host          string
 	port          int
@@ -62,8 +63,10 @@ type WebServer struct {
 }
 
 // NewWebServer は新しいWebServerを作成
-func NewWebServer(db *sql.DB, host string, port int) (*WebServer, error) {
-	tmpl, err := template.New("").Funcs(templateFuncs).ParseFS(templatesFS, "web/templates/*.html")
+func NewWebServer(source *historySource, host string, port int) (*WebServer, error) {
+	tmpl, err := template.New("").Funcs(templateFuncs).Funcs(template.FuncMap{
+		"browserName": func() string { return source.name },
+	}).ParseFS(templatesFS, "web/templates/*.html")
 	if err != nil {
 		return nil, fmt.Errorf("テンプレートの解析に失敗: %w", err)
 	}
@@ -75,7 +78,8 @@ func NewWebServer(db *sql.DB, host string, port int) (*WebServer, error) {
 	}
 
 	return &WebServer{
-		db:            db,
+		db:            source.db,
+		source:        source,
 		templates:     tmpl,
 		host:          host,
 		port:          port,
@@ -128,10 +132,24 @@ func (s *WebServer) handler() http.Handler {
 	// 静的ファイル
 	mux.Handle("/static/", http.FileServer(http.FS(staticFS)))
 
+	handler := s.refreshHistory(mux)
 	if isLoopbackHost(s.host) {
-		return requireLoopbackHost(mux)
+		return requireLoopbackHost(handler)
 	}
-	return mux
+	return handler
+}
+
+// refreshHistory はページを開いたとき、前回から時間がたっていれば最新の履歴を取り込む
+func (s *WebServer) refreshHistory(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/static/") {
+			// 取り込めなくても、保存済みの履歴は表示する
+			if err := s.source.refresh(refreshInterval); err != nil {
+				log.Printf("警告: 新しい履歴を取り込めませんでした: %v", err)
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Start はWebサーバーを起動

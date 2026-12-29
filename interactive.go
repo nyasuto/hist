@@ -37,6 +37,7 @@ var (
 // interactiveModel はインタラクティブモードのモデル
 type interactiveModel struct {
 	db           *sql.DB
+	source       *historySource
 	visits       []HistoryVisit
 	cursor       int
 	pageSize     int
@@ -55,6 +56,7 @@ type interactiveModel struct {
 func newInteractiveModel(db *sql.DB) interactiveModel {
 	return interactiveModel{
 		db:       db,
+		source:   &historySource{db: db, name: "Safari"},
 		pageSize: DefaultPageSize,
 		filter:   SearchFilter{},
 	}
@@ -72,6 +74,17 @@ func (m *interactiveModel) loadVisits() tea.Cmd {
 			return errMsg{err}
 		}
 		return visitsLoadedMsg{visits: visits, total: total}
+	}
+}
+
+// reloadVisits は最新の履歴を取り込んでから読み込む
+func (m *interactiveModel) reloadVisits() tea.Cmd {
+	source, load := m.source, m.loadVisits()
+	return func() tea.Msg {
+		if err := source.refresh(0); err != nil {
+			return errMsg{err}
+		}
+		return load()
 	}
 }
 
@@ -161,7 +174,7 @@ func (m interactiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case "r":
 			// リロード
-			return m, m.loadVisits()
+			return m, m.reloadVisits()
 		}
 	}
 
@@ -208,7 +221,7 @@ func (m interactiveModel) View() string {
 	var b strings.Builder
 
 	// タイトル
-	b.WriteString(titleStyle.Render("Safari 履歴ブラウザ"))
+	b.WriteString(titleStyle.Render(m.source.name + " 履歴ブラウザ"))
 	b.WriteString("\n")
 	b.WriteString(strings.Repeat("─", min(SeparatorWidth, m.windowWidth)))
 	b.WriteString("\n\n")
@@ -314,8 +327,9 @@ func (m interactiveModel) renderDetail() string {
 }
 
 // runInteractiveMode はインタラクティブモードを実行
-func runInteractiveMode(db *sql.DB) error {
-	m := newInteractiveModel(db)
+func runInteractiveMode(source *historySource) error {
+	m := newInteractiveModel(source.db)
+	m.source = source
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	_, err := p.Run()
 	return err

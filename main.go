@@ -85,6 +85,9 @@ type AnalysisResult struct {
 	DomainStats  []DomainStats  `json:"domain_stats,omitempty"`
 	HourlyStats  []HourlyStats  `json:"hourly_stats,omitempty"`
 	DailyStats   []DailyStats   `json:"daily_stats,omitempty"`
+
+	// browserName はテキスト出力の見出しに使うブラウザ名
+	browserName string
 }
 
 // Config はアプリケーション設定を表す
@@ -114,6 +117,15 @@ type Config struct {
 	Serve       bool
 	Host        string
 	Port        int
+
+	// 履歴の取得元
+	Browser string
+	Profile string
+
+	// 保存した履歴の管理
+	ImportOnly bool
+	Delete     bool
+	AssumeYes  bool
 }
 
 // exitWithError はエラーメッセージを出力して終了する
@@ -735,7 +747,7 @@ func writeCSV(w io.Writer, result AnalysisResult, showHistory, showDomains, show
 
 // printTextOutput はテキスト形式で結果を出力
 func printTextOutput(result AnalysisResult, showHistory, showDomains, showHourly, showDaily bool) {
-	fmt.Printf("\n📊 Safari 履歴分析結果\n")
+	fmt.Printf("\n📊 %s 履歴分析結果\n", result.browserName)
 	fmt.Printf("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n")
 	fmt.Printf("総訪問数: %d\n\n", result.TotalVisits)
 
@@ -843,6 +855,15 @@ func parseFlags() Config {
 	host := flag.String("host", DefaultWebHost, "Webサーバーの待ち受けアドレス")
 	port := flag.Int("port", DefaultWebPort, "Webサーバーのポート番号")
 
+	// 履歴の取得元
+	browser := flag.String("browser", BrowserSafari, "見るブラウザ（safari または chrome）")
+	profile := flag.String("profile", "", "Chromeのプロファイルのフォルダ名（省略時は "+DefaultChromeProfile+"）")
+
+	// 保存した履歴の管理
+	importOnly := flag.Bool("import", false, "Chromeの履歴を保存先に取り込むだけで終了")
+	deleteVisits := flag.Bool("delete", false, "条件に合う履歴を、histの保存先から削除（Chrome側は変更しない）")
+	assumeYes := flag.Bool("yes", false, "-delete の確認を省略")
+
 	// イグノアリスト管理
 	ignoreAdd := flag.String("ignore-add", "", "ドメインをイグノアリストに追加")
 	ignoreRemove := flag.String("ignore-remove", "", "ドメインをイグノアリストから削除")
@@ -921,7 +942,7 @@ func parseFlags() Config {
 		history = true
 	}
 
-	return Config{
+	config := Config{
 		Limit:       *limit,
 		DomainLimit: *domainLimit,
 		Days:        *days,
@@ -938,7 +959,16 @@ func parseFlags() Config {
 		Serve:       *serve,
 		Host:        *host,
 		Port:        *port,
+		Browser:     *browser,
+		Profile:     *profile,
+		ImportOnly:  *importOnly,
+		Delete:      *deleteVisits,
+		AssumeYes:   *assumeYes,
 	}
+	if err := config.normalizeBrowser(); err != nil {
+		exitWithError("エラー: %v\n", err)
+	}
+	return config
 }
 
 // setupDatabase はデータベース接続を確立する
@@ -951,12 +981,12 @@ func setupDatabase() (*sql.DB, error) {
 }
 
 // runInteractiveOrWebMode はインタラクティブまたはWebモードを実行する
-func runInteractiveOrWebMode(db *sql.DB, config Config) error {
+func runInteractiveOrWebMode(source *historySource, config Config) error {
 	if config.Interactive {
-		return runInteractiveMode(db)
+		return runInteractiveMode(source)
 	}
 	if config.Serve {
-		server, err := NewWebServer(db, config.Host, config.Port)
+		server, err := NewWebServer(source, config.Host, config.Port)
 		if err != nil {
 			return err
 		}
@@ -966,8 +996,9 @@ func runInteractiveOrWebMode(db *sql.DB, config Config) error {
 }
 
 // runCLIMode はCLIモードで分析を実行する
-func runCLIMode(db *sql.DB, config Config) error {
-	var result AnalysisResult
+func runCLIMode(source *historySource, config Config) error {
+	db := source.db
+	result := AnalysisResult{browserName: source.name}
 	var err error
 
 	// 総訪問数を取得
@@ -1048,22 +1079,30 @@ func outputResult(result AnalysisResult, config Config) error {
 func main() {
 	config := parseFlags()
 
-	db, err := setupDatabase()
+	// 保存した履歴の管理だけを行うモード
+	if config.ImportOnly || config.Delete {
+		if err := runArchiveCommand(config, os.Stdin, os.Stdout); err != nil {
+			exitWithError("エラー: %v\n", err)
+		}
+		return
+	}
+
+	source, err := openHistorySource(config)
 	if err != nil {
 		exitWithError("エラー: %v\n", err)
 	}
-	defer func() { _ = db.Close() }()
+	defer func() { _ = source.Close() }()
 
 	// インタラクティブまたはWebモード
 	if config.Interactive || config.Serve {
-		if err := runInteractiveOrWebMode(db, config); err != nil {
+		if err := runInteractiveOrWebMode(source, config); err != nil {
 			exitWithError("エラー: %v\n", err)
 		}
 		return
 	}
 
 	// CLIモード
-	if err := runCLIMode(db, config); err != nil {
+	if err := runCLIMode(source, config); err != nil {
 		exitWithError("エラー: %v\n", err)
 	}
 }
